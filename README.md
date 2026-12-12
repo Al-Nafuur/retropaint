@@ -7,6 +7,8 @@
 A 1990s-style image editor, laid out like Paint Shop Pro 4.12.
 It runs in the browser on Linux, macOS and Windows (Chrome/Chromium, Edge, Brave, Firefox), can be installed as an app and then also works offline.
 
+**▶ Try it now: [https://al-nafuur.github.io/retropaint/](https://al-nafuur.github.io/retropaint/)**
+
 ## Why RetroPaint?
 
 For many people, Paint Shop Pro 4.12 by Jasc Software (1996) was *the* image editor: fast, uncluttered, with everything just a few clicks away. But it only runs on Windows.
@@ -19,7 +21,7 @@ That's why RetroPaint is a web app (PWA). It runs on any operating system with a
 
 | How | Command | Notes |
 |---|---|---|
-| Online (GitHub Pages) | open `https://<username>.github.io/retropaint/` | In Chrome/Chromium/Edge/Brave: *File > Install RetroPaint*, or the button at the far right of the toolbar (it appears once the browser offers installation). After that RetroPaint has its own window and a start menu entry, opens images by double-click and works offline. |
+| Online (GitHub Pages) | open [https://al-nafuur.github.io/retropaint/](https://al-nafuur.github.io/retropaint/) | In Chrome/Chromium/Edge/Brave: *File > Install RetroPaint*, or the button at the far right of the toolbar (it appears once the browser offers installation). After that RetroPaint has its own window and a start menu entry, opens images by double-click and works offline. |
 | Own app window (recommended on Linux) | `./start.sh [images...]` | Uses Chromium/Chrome without a web server. Saves directly to files. |
 | Add to the application menu | `./install-desktop.sh` | Adds "RetroPaint" to the menu and "Open with → RetroPaint" to the file manager. |
 | Install as a PWA locally | `./serve.sh` | Opens `http://127.0.0.1:8412`; choose "Install RetroPaint" in Chromium's menu. After that the app also works without the server. |
