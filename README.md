@@ -1,80 +1,85 @@
 # RetroPaint
 
+**English** | [Deutsch](README.de.md)
+
 <img src="icons/logo.png" alt="RetroPaint" width="256">
 
-Bildbearbeitung im Stil der 90er-Jahre, aufgebaut wie Paint Shop Pro 4.12.
-Läuft im Browser – unter Linux, macOS und Windows (Chrome/Chromium, Edge, Brave, Firefox) –, lässt sich als App installieren und funktioniert danach auch offline.
+A 1990s-style image editor, laid out like Paint Shop Pro 4.12.
+It runs in the browser on Linux, macOS and Windows (Chrome/Chromium, Edge, Brave, Firefox), can be installed as an app and then also works offline.
 
-## Warum RetroPaint?
+## Why RetroPaint?
 
-Paint Shop Pro 4.12 von Jasc Software (1996) war für viele *das* Bildbearbeitungsprogramm: schnell, übersichtlich, alles mit wenigen Klicks erreichbar. Es läuft aber nur unter Windows.
+For many people, Paint Shop Pro 4.12 by Jasc Software (1996) was *the* image editor: fast, uncluttered, with everything just a few clicks away. But it only runs on Windows.
 
-Seit Windows 10 im Oktober 2025 keine Updates mehr bekommt und Windows 11 auf vielen älteren Rechnern gar nicht läuft, wechseln viele zu Linux. Dort gab es aber nichts, das sich so bedienen lässt wie PSP 4.
+Windows 10 stopped getting updates in October 2025, and Windows 11 won't even run on many older computers, so lots of people are switching to Linux. Until now, nothing there worked the way PSP 4 does.
 
-RetroPaint ist deshalb als Web-App (PWA) gebaut. So läuft es auf jedem Betriebssystem mit einem aktuellen Browser, ohne dass man an Windows gebunden ist. Menüs, Werkzeuge, Knöpfe und Dialoge sind so angeordnet wie im Original, damit man sofort loslegen kann.
+That's why RetroPaint is a web app (PWA). It runs on any operating system with a current browser, so you are not tied to Windows. Menus, tools, buttons and dialogs are arranged as in the original, so you can start right away.
 
-## Starten
+## Getting started
 
-| Weg | Befehl | Hinweis |
+| How | Command | Notes |
 |---|---|---|
-| Online (GitHub Pages) | `https://<benutzername>.github.io/retropaint/` öffnen | In Chrome/Chromium/Edge/Brave: *File > Install RetroPaint* oder der Knopf ganz rechts in der Symbolleiste (erscheint, sobald der Browser die Installation anbietet). Danach eigenes Fenster, Startmenü-Eintrag, Bilder per Doppelklick öffnen, läuft offline. |
-| Eigenes App-Fenster (empfohlen) | `./start.sh [bilder...]` | Nutzt Chromium/Chrome ohne Webserver. Speichert direkt in Dateien. |
-| Ins Anwendungsmenü eintragen | `./install-desktop.sh` | Danach „RetroPaint“ im Menü und „Öffnen mit → RetroPaint“ im Dateimanager. |
-| Als PWA installieren | `./serve.sh` | Öffnet `http://127.0.0.1:8412`; in Chromium im Menü „RetroPaint installieren“ wählen. Danach funktioniert die App auch ohne Server. |
-| Einfach so | `index.html` im Browser öffnen | Funktioniert in Chromium und Firefox. |
+| Online (GitHub Pages) | open `https://<username>.github.io/retropaint/` | In Chrome/Chromium/Edge/Brave: *File > Install RetroPaint*, or the button at the far right of the toolbar (it appears once the browser offers installation). After that RetroPaint has its own window and a start menu entry, opens images by double-click and works offline. |
+| Own app window (recommended on Linux) | `./start.sh [images...]` | Uses Chromium/Chrome without a web server. Saves directly to files. |
+| Add to the application menu | `./install-desktop.sh` | Adds "RetroPaint" to the menu and "Open with → RetroPaint" to the file manager. |
+| Install as a PWA locally | `./serve.sh` | Opens `http://127.0.0.1:8412`; choose "Install RetroPaint" in Chromium's menu. After that the app also works without the server. |
+| Just open it | open `index.html` in the browser | Works in Chromium and Firefox. |
 
-In Firefox wird beim Speichern eine Datei in den Download-Ordner gelegt (Firefox kann keine Dateien direkt überschreiben).
+In Firefox, saving puts a file into the Downloads folder (Firefox cannot overwrite files directly).
 
-## Funktionen (Auszug)
+## Features (selection)
 
-- **Aufbau wie PSP 4.12:** Symbolleiste, Werkzeugleiste (16 Werkzeuge) und Steuerpalette – standardmäßig alle in einer Kopfzeile. Jede Leiste lässt sich am Griff links verschieben: in eine andere Zeile, in eine neue Zeile oder frei schwebend (Doppelklick auf die Titelleiste dockt sie wieder an; View > Toolbar Layout setzt die Anordnung zurück). Farbpalette rechts, Histogramm als schwebendes Fenster. Oberfläche englisch (Deutsch unter File > Preferences).
-- **Werkzeuge:** Zoom, Verschieben, Auswahl (Rechteck/Quadrat/Ellipse/Kreis), Freihand (frei/Punkt zu Punkt), Zauberstab, Pipette,
-  Pinsel, Klonpinsel, Farbe ersetzen, Retuschieren (15 Modi), Radierer, Airbrush, Füllen (Farbe, 3 Verläufe, Muster), Text, Linie (normal/Bézier/frei), Formen
-- **Pinselspitzen** (Form, Größe, Deckfähigkeit, Härte, Dichte, Schritt) und **Papiertexturen**
-- **Auswahlen:** hinzufügen (Umschalt)/abziehen (Strg), weiche Kante, schwebende Auswahl, verankern, umkehren, erweitern/verkleinern, laden/speichern
-- **Masken:** neu (alles/Auswahl/aus Bild), bearbeiten, anzeigen, umkehren, laden/speichern
-- **Bild:** spiegeln, drehen (auch frei), Rand, Zuschneiden, Größe ändern/Neu aufbauen, 15 Verformungen + Browser,
-  Filter (Weichzeichnen, Kanten, Rauschen, Schärfen, Andere) + Filterbrowser, benutzerdefinierte 5×5-Filter, Bildarithmetik
-- **Farben:** Helligkeit/Kontrast, Gamma, Lichter/Mitteltöne/Schatten, Farbton/Sättigung/Helligkeit, RGB, Kolorieren, Graustufen,
-  Ausgleichen/Strecken, Negativ, Posterisieren, Solarisieren, Farbtiefe verringern (2/16/256/32K/64K/X Farben, mit Rasterung), Palette bearbeiten/laden/speichern (JASC-PAL)
-- **Dateien:** öffnen PNG, JPEG, GIF, BMP, WebP, TGA, PCX, ICO, SVG – speichern PNG, JPEG, GIF, BMP, WebP, TGA, PCX; Durchsuchen (Miniaturen), Stapelkonvertierung, Drucken
-- **Sonstiges:** Bildschirmaufnahme, mehrstufiges Rückgängig/Wiederherstellen, Wiederholen, Vorschau (Proof) in allen Effekt-Dialogen,
-  Histogramm, mehrere Bildfenster (überlappend/nebeneinander), deutsch/englisch umschaltbar
+- **Layout like PSP 4.12:** toolbar, tool palette (16 tools) and control palette, all in one header row by default. Each bar can be dragged by the grip on its left: into another row, into a new row or out as a floating window. Double-click the title bar to dock it again; View > Toolbar Layout resets the arrangement. Color palette on the right, histogram as a floating window. English UI (German under File > Preferences).
+- **Tools:** zoom, mover, selection (rectangle/square/ellipse/circle), freehand (freehand/point to point), magic wand, dropper, paintbrush, clone brush, color replacer, retouch (15 modes), eraser, airbrush, flood fill (color, 3 gradients, pattern), text, line (normal/Bézier/freehand), shapes
+- **Brush tips** (shape, size, opacity, hardness, density, step) and **paper textures**
+- **Selections:** add (Shift)/subtract (Ctrl), feather, floating selection, defloat, invert, expand/contract, load/save
+- **Masks:** new (show all/from selection/from image), edit, view, invert, load/save
+- **Image:** flip, mirror, rotate (also by any angle), add borders, crop, resize/resample, 15 deformations + deformation browser,
+  filters (blur, edge, noise, sharpen, other) + filter browser, user-defined 5×5 filters, image arithmetic
+- **Colors:** brightness/contrast, gamma, highlight/midtone/shadow, hue/saturation/lightness, RGB, colorize, grayscale,
+  equalize/stretch, negative, posterize, solarize, decrease color depth (2/16/256/32K/64K/X colors, with dithering), edit/load/save palette (JASC-PAL)
+- **Files:** open PNG, JPEG, GIF, BMP, WebP, TGA, PCX, ICO, SVG; save PNG, JPEG, GIF, BMP, WebP, TGA, PCX; browse (thumbnails), batch conversion, print
+- **Other:** screen capture, multi-level undo/redo, repeat last command, preview (proof) in all effect dialogs,
+  histogram, multiple image windows (cascade/tile), English/German switchable
 
-## Auf GitHub Pages veröffentlichen
+## Publishing your own copy (GitHub Pages)
 
-1. Auf github.com ein neues, öffentliches Repository anlegen, z. B. `retropaint` (ohne README/Lizenz, damit es leer ist).
-2. In diesem Ordner (ist bereits ein Git-Repository):
-   ```sh
-   git remote add origin https://github.com/<benutzername>/retropaint.git
-   git push -u origin main
-   ```
-3. Im Repository: *Settings > Pages > Build and deployment*: Source „Deploy from a branch“, Branch `main`, Ordner `/ (root)`, *Save*.
-4. Nach etwa einer Minute ist die App unter `https://<benutzername>.github.io/retropaint/` erreichbar.
+1. Fork the repository on GitHub (or push a clone to a new repository of your own).
+2. In the repository: *Settings > Pages > Build and deployment*: Source "Deploy from a branch", branch `main`, folder `/ (root)`, *Save*.
+3. After about a minute the app is available at `https://<username>.github.io/retropaint/`.
 
-Alle Pfade sind relativ, der Repository-Name ist also frei wählbar. Updates: einfach erneut pushen. Der Service Worker lädt immer zuerst aus dem Netz, installierte Apps bekommen die neue Version beim nächsten Start mit Internetverbindung (GitHub Pages puffert bis zu 10 Minuten).
+All paths are relative, so the repository name doesn't matter. To update, just push again. The service worker always tries the network first, so installed apps get the new version the next time they start with an internet connection (GitHub Pages caches for up to 10 minutes).
 
 ## Logo
 
-Zusammengesetzt aus zwei Entwürfen in `icons/`: Hügellandschaft, Fenster und Schriftzug aus „RetroPaint mit grüner Pixel-Hügellandschaft.png“, Farbpalette und Pinsel aus „RetroPaint Pixelkunst-Logo.png“. Das Ergebnis liegt als Arbeitsdatei in `icons/logo-master.png` (1254×1254) und darf von Hand nachbearbeitet werden. Danach erzeugt `python3 tools/make_icons.py` (braucht nur Pillow) daraus alle Größen (`--neu` setzt die Arbeitsdatei neu aus den Entwürfen zusammen und überschreibt Handarbeit): `icon-192/512.png` und `logo.png` (mit Schriftzug), `icon-32/64.png` (nur Palette und Pinsel, für Favicon und Info-Dialog) sowie `icon-maskable-192/512.png` (mit schwarzem Rand für Android/ChromeOS).
+Combined from two drafts in `icons/`:
+- hill landscape, window and lettering from "RetroPaint mit grüner Pixel-Hügellandschaft.png"
+- palette and brush from "RetroPaint Pixelkunst-Logo.png"
 
-## Selbsttest
+The result is the working file `icons/logo-master.png` (1254×1254), which can be retouched by hand. `python3 tools/make_icons.py` (needs only Pillow) then generates all sizes from it:
+- `icon-192/512.png` and `logo.png`, with lettering
+- `icon-32/64.png`, palette and brush only, for the favicon and the About dialog
+- `icon-maskable-192/512.png`, with a black border for Android/ChromeOS
 
-`index.html?selftest` öffnen – der Fenstertitel zeigt danach `SELFTEST fails=0`.
+The option `--neu` rebuilds the working file from the drafts and **overwrites any manual retouching**.
 
-## Mit KI-Unterstützung entstanden
+## Self-test
 
-RetroPaint ist mit Hilfe von KI entstanden, und das soll hier offen stehen:
+Open `index.html?selftest`. When it is done, the window title shows `SELFTEST fails=0`.
 
-- **Programmcode, Tests und diese Anleitung** hat Claude (Anthropic) in Claude Code geschrieben. Was RetroPaint können soll und wie es aussieht, habe ich vorgegeben, mit Screenshots und Farbmessungen am Original geprüft und so lange korrigieren lassen, bis es gepasst hat.
-- **Logo:** zwei Entwürfe von ChatGPT (OpenAI). Claude hat sie per Skript zusammengesetzt, danach habe ich sie von Hand nachbearbeitet.
+## Made with AI assistance
 
-Fehler kann es trotzdem geben. Meldungen und Verbesserungen sind willkommen (Issues und Pull Requests).
+RetroPaint was made with the help of AI, and that should be stated openly:
 
-## Lizenz
+- **Program code, tests and this guide** were written by Claude (Anthropic) in Claude Code. I decided what RetroPaint should do and how it should look, checked it against the original with screenshots and color measurements, and had it corrected until it was right.
+- **Logo:** two drafts by ChatGPT (OpenAI). Claude combined them with a script, and I then retouched the result by hand.
 
-MIT, siehe [LICENSE](LICENSE).
+There may still be bugs. Bug reports and improvements are welcome (issues and pull requests).
 
-## Hinweis
+## License
 
-Paint Shop Pro ist eine Marke der Corel Corporation. RetroPaint ist ein unabhängiges Projekt, steht in keiner Verbindung zu Corel oder Jasc Software und enthält weder Code noch Grafiken des Originals.
+MIT, see [LICENSE](LICENSE).
+
+## Disclaimer
+
+Paint Shop Pro is a trademark of Corel Corporation. RetroPaint is an independent project. It is not affiliated with Corel or Jasc Software and contains no code or graphics from the original.
