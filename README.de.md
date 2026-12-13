@@ -44,10 +44,25 @@ In Firefox wird beim Speichern eine Datei in den Download-Ordner gelegt (Firefox
   Palettentransparenz (eine transparente Farbe, als Schachbrett angezeigt)
 - **Dateien:** öffnen PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX, ICO, SVG – speichern PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX;
   Transparenz bleibt bei GIF, PNG, TIFF und WebP erhalten; Liste zuletzt geöffneter Dateien; Durchsuchen (Miniaturen), Stapelkonvertierung, Drucken
+- **Scannen (Linux):** File > Acquire und File > Select Source scannen mit NAPS2 oder ersatzweise scanimage (SANE) – Flachbett, Einzug und Duplex; jede Seite öffnet sich in einem eigenen Fenster. Dafür braucht es den kleinen [Scan-Helfer](scan-helper/README.md), siehe unten.
 - **Sonstiges:** Bildschirmaufnahme, mehrstufiges Rückgängig/Wiederherstellen, Wiederholen, Vorschau (Proof) in allen Effekt-Dialogen,
   Histogramm, mehrere Bildfenster (überlappend/nebeneinander), deutsch/englisch umschaltbar
 
 Änderungen je Version: [CHANGELOG.md](CHANGELOG.md) (englisch)
+
+## Scannen
+
+Ein Browser darf Scanner nicht selbst ansprechen. Unter Linux nutzt RetroPaint deshalb ein kleines Hilfsprogramm, das
+[NAPS2](https://www.naps2.com/) über die Kommandozeile aufruft oder, wenn NAPS2 fehlt, `scanimage` aus SANE (Paket `sane-utils`).
+Den Helfer einmalig im Terminal installieren:
+
+```sh
+curl -fsSL https://al-nafuur.github.io/retropaint/scan-helper/install.sh | sh
+```
+
+oder aus einer Kopie dieses Repositorys: `sh scan-helper/install.sh`. Danach in RetroPaint *File > Acquire* wählen.
+Beim ersten Scan fragt der Browser, ob er `retropaint-scan`-Links öffnen und auf Geräte im lokalen Netzwerk zugreifen darf; beides erlauben.
+Wie es funktioniert und wie man den Helfer wieder entfernt: [scan-helper/README.md](scan-helper/README.md) (englisch).
 
 ## Eigene Kopie veröffentlichen (GitHub Pages)
 

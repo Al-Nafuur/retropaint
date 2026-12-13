@@ -43,10 +43,25 @@ In Firefox, saving puts a file into the Downloads folder (Firefox cannot overwri
   palette transparency (one transparent color, shown as a checkerboard)
 - **Files:** open PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX, ICO, SVG; save PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX;
   transparency is kept for GIF, PNG, TIFF and WebP; recent files list; browse (thumbnails), batch conversion, print
+- **Scanning (Linux):** File > Acquire and File > Select Source scan with NAPS2 or, as a fallback, scanimage (SANE) – flatbed, document feeder and duplex; every page opens in its own window. Needs the small [scan helper](scan-helper/README.md), see below.
 - **Other:** screen capture, multi-level undo/redo, repeat last command, preview (proof) in all effect dialogs,
   histogram, multiple image windows (cascade/tile), English/German switchable
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md)
+
+## Scanning
+
+A browser may not talk to scanners itself. On Linux, RetroPaint therefore uses a small helper program that runs
+[NAPS2](https://www.naps2.com/) on the command line or, if NAPS2 is missing, `scanimage` from SANE (package `sane-utils`).
+Install the helper once in a terminal:
+
+```sh
+curl -fsSL https://al-nafuur.github.io/retropaint/scan-helper/install.sh | sh
+```
+
+or, from a copy of this repository: `sh scan-helper/install.sh`. Then choose *File > Acquire* in RetroPaint.
+On the first scan the browser asks whether it may open `retropaint-scan` links and access devices on the local network; allow both.
+How it works and how to remove it: [scan-helper/README.md](scan-helper/README.md).
 
 ## Publishing your own copy (GitHub Pages)
 

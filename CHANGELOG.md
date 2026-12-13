@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2 – 2026-12-13
+
+- **Scanning** with *File > Acquire* and *File > Select Source*, through a small helper program for Linux ([scan-helper](scan-helper/README.md)).
+  - The helper runs NAPS2 on the command line; if NAPS2 is missing, it uses `scanimage` (SANE).
+  - Flatbed, document feeder and duplex; color, greyscale or black and white; 75–600 dpi; whole glass, A4, A5, Letter or Legal.
+  - Every page opens in its own window. Greyscale scans become 256-grey images, black-and-white scans 2-color images.
+  - RetroPaint starts the helper through a `retropaint-scan://` link. The helper answers only on 127.0.0.1, only to RetroPaint and only with a random key, and stops after 10 minutes without a scan.
+
 ## 1.1.1 – 2026-12-13
 
 - **Text tool:** the font list in *Add Text* showed only one font. It is now a real drop-down list with every font shown in its own typeface.

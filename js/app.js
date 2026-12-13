@@ -1,10 +1,10 @@
 'use strict';
 // ---------------------------------------------------------------- Anwendung
-const APP_VERSION = '1.1.1'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
+const APP_VERSION = '1.2'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
 const PREF_DEFAULTS = {
   undoLevels: 30, undoMB: 768, jpegQ: 90, askJpeg: true, recentCount: 4, tooltips: true, autoFit: false, precise: false, grid: true, confirmClose: true, autoProof: true,
   show: { toolbar: true, tools: true, colors: true, controls: true, histogram: false, status: true },
-  capture: { kind: 'screen', delay: 0, cursor: false, minimize: false }, newImg: null, rotate: null,
+  capture: { kind: 'screen', delay: 0, cursor: false, minimize: false }, newImg: null, rotate: null, scan: null,
   dock: { rows: [['toolbar', 'tools', 'controls']], float: {} },
 };
 const D = () => app.doc;
@@ -580,7 +580,7 @@ const CMD = {
   new: { run: () => dlgNew(), nodoc: true }, open: { run: () => openFiles(), nodoc: true }, browse: { run: () => browseFolder(), nodoc: true },
   close: { run: () => app.view && app.view.win.close() },
   save: { run: () => saveDoc(D(), 'save') }, saveas: { run: () => saveDoc(D(), 'as') }, savecopy: { run: () => saveDoc(D(), 'copy') },
-  batch: { run: () => batchConvert(), nodoc: true }, print: { run: () => printDoc(D()) }, prefs: { run: () => dlgPrefs(), nodoc: true }, exit: { run: () => app.exit(), nodoc: true },
+  batch: { run: () => batchConvert(), nodoc: true }, acquire: { run: () => dlgAcquire(), nodoc: true }, scansource: { run: () => dlgSelectSource(), nodoc: true }, print: { run: () => printDoc(D()) }, prefs: { run: () => dlgPrefs(), nodoc: true }, exit: { run: () => app.exit(), nodoc: true },
   undo: { run: () => D().undoStep(), en: () => D() && (D().undo.length > 0 || !!D()._tx) },
   redo: { run: () => D().redoStep(), en: () => D() && D().redo.length > 0 },
   repeat: { run: () => app.lastFx.run(), en: () => D() && !!app.lastFx },
@@ -635,7 +635,7 @@ const filterItems = g => Object.keys(FILTERS).filter(k => FILTERS[k].g === g).ma
 const FILE_ITEMS = [
     M('&Neu...|&New...', 'new', 'Ctrl+N'), M('Ö&ffnen...|&Open...', 'open', 'Ctrl+O'), M('&Durchsuchen...|&Browse...', 'browse', 'Ctrl+B'), M('S&chließen|&Close', 'close'), '-',
     M('&Speichern|&Save', 'save', 'Ctrl+S'), M('Speichern &unter...|Save &As...', 'saveas', 'F12'), M('&Kopie speichern unter...|Save Cop&y As...', 'savecopy', 'Ctrl+F12'), '-',
-    M('S&tapelkonvertierung...|Batch Con&version...', 'batch'), '-', M('Dr&ucken...|&Print...', 'print', 'Ctrl+P'), '-',
+    M('S&tapelkonvertierung...|Batch Con&version...', 'batch'), '-', M('Sc&annen...|Ac&quire...', 'acquire'), M('Quelle &wählen...|Se&lect Source...', 'scansource'), '-', M('Dr&ucken...|&Print...', 'print', 'Ctrl+P'), '-',
     M('&Einstellungen...|Pr&eferences...', 'prefs'), M('RetroPaint &installieren...|&Install RetroPaint...', 'install'), '-'];
 const EXIT_ITEM = M('&Beenden|E&xit', 'exit');
 const MENUS = [
@@ -867,6 +867,14 @@ async function selfTest() {
     const nv = app.view; nv.win.close(true); app.removeView(nv);
     for (const r of app.recent.filter(r => r.name === 'selftest-recent.png')) await removeRecent(r.id);
     app.prefs.recentCount = prev; app.activateView(v); WM.activate(v.win);
+  });
+  await ok('scan pages', async () => {
+    const mk = f => { const im = new ImageData(8, 6); for (let i = 0; i < im.data.length; i += 4) im.data.set([...f(i >> 2), 255], i); return imageDataToBlob(im, 'image/png'); };
+    const g = await scanDoc(await mk(i => [i * 5, i * 5, i * 5]), 'gray'); assert(g.depth === 'gray' && g.palette === PAL_GRAY && g.dirty, 'gray');
+    const b = await scanDoc(await mk(i => i % 3 ? [0, 0, 0] : [255, 255, 255]), 'bw'); assert(b.depth === 1 && b.palette.length === 2, 'bw');
+    const c = await scanDoc(await mk(i => [i * 5, 10, 200]), 'color'); assert(c.depth === 24 && !c.palette && c.w === 8 && c.h === 6, 'color');
+    assert(CMD_LABEL.acquire && CMD_LABEL.scansource && scanToken().length === 32, 'menu/token');
+    assert(SCAN_ERRORS.nofeeder && scanErrText(Object.assign(new Error('x'), { code: 'nofeeder' })) === T(SCAN_ERRORS.nofeeder), 'errors');
   });
   await ok('zoom', () => { v.zoomStep(1); v.zoomStep(1); v.setZoom(1 / 3); v.setZoom(1); });
   await ok('menus build', () => { for (let i = 0; i < MENUS.length; i++) { app.menu.openTop(i); } app.menu.closeAll(); });

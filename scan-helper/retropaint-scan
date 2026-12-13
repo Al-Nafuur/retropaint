@@ -1,0 +1,543 @@
+#!/usr/bin/env python3
+"""RetroPaint scan helper.
+
+Started by the browser through a  retropaint-scan://start?token=...  link.
+Scans with NAPS2 (command line) or, as a fallback, with SANE's scanimage and
+hands the pages to RetroPaint through a small web server on 127.0.0.1.
+The server only answers RetroPaint's origins and only with the token that
+RetroPaint passed in the link. It stops after 10 minutes without requests.
+
+Only the Python 3 standard library is needed.
+"""
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = '1.0'
+PORT = int(os.environ.get('RETROPAINT_SCAN_PORT', '47815'))
+IDLE_SECONDS = int(os.environ.get('RETROPAINT_SCAN_IDLE', '600'))
+# Web pages allowed to use the helper. "null" is RetroPaint started from a file (start.sh).
+ORIGINS = {'https://al-nafuur.github.io', 'null'} | {
+    o.strip().rstrip('/') for o in os.environ.get('RETROPAINT_SCAN_ORIGINS', '').split(',') if o.strip()}
+LOCAL_ORIGIN = re.compile(r'^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$')
+HOSTS = {f'127.0.0.1:{PORT}', f'localhost:{PORT}'}
+
+CACHE = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'retropaint-scan')
+SECRET_FILE = os.path.join(CACHE, 'secret')
+PID_FILE = os.path.join(CACHE, 'pid')
+LOG_FILE = os.path.join(CACHE, 'helper.log')
+
+PAGE_SIZES = {'a4': (210, 297), 'a5': (148, 210), 'letter': (215.9, 279.4), 'legal': (215.9, 355.6)}
+SOURCES = ('glass', 'feeder', 'duplex')
+MODES = ('color', 'gray', 'bw')
+
+
+def log(*a):
+    try:
+        with open(LOG_FILE, 'a', encoding='utf-8') as f:
+            f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + ' '.join(str(x) for x in a) + '\n')
+    except OSError:
+        pass
+    if sys.stderr and sys.stderr.isatty():
+        print(*a, file=sys.stderr)
+
+
+class ScanError(Exception):
+    def __init__(self, msg, detail='', status=500, code='error'):
+        super().__init__(msg)
+        self.detail = detail
+        self.status = status
+        self.code = code
+
+
+# ------------------------------------------------------------------ scanner programs
+def naps2_cmd():
+    if shutil.which('naps2'):
+        return ['naps2', 'console']
+    if shutil.which('flatpak') and subprocess.run(['flatpak', 'info', 'com.naps2.Naps2'],
+                                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        return ['flatpak', 'run', 'com.naps2.Naps2', 'console']
+    return None
+
+
+def tail(text, n=12):
+    lines = [l for l in (text or '').strip().splitlines() if l.strip()]
+    return '\n'.join(lines[-n:])
+
+
+class Helper:
+    def __init__(self, token):
+        self.tokens = {token} if token else set()
+        self.lock = threading.Lock()          # one scanner job at a time
+        self.proc = None
+        self.cancelled = False
+        self.last = time.time()
+        self.busy = False
+        self.pages = {}                       # id -> file path
+        self.workdir = tempfile.mkdtemp(prefix='scan-', dir=CACHE)  # in ~/.cache so Flatpak NAPS2 can write there
+        self.naps2 = naps2_cmd()
+        self.scanimage = ['scanimage'] if shutil.which('scanimage') else None
+        self.options = {}                     # scanimage -A output per device
+        self.sane_ids = {}                    # NAPS2 device name -> SANE device name
+
+    # ---------------------------------------------- running programs
+    def run(self, cmd, timeout=None, stdout_file=None):
+        log('run:', ' '.join(cmd))
+        out = open(stdout_file, 'wb') if stdout_file else subprocess.PIPE
+        try:
+            self.proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.PIPE if stdout_file else subprocess.STDOUT,
+                                         stdin=subprocess.DEVNULL, start_new_session=True)
+            try:
+                so, se = self.proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                self.kill()
+                so, se = self.proc.communicate()
+                raise ScanError('The scanner program did not answer in time.', tail((so or b'').decode(errors='replace')))
+            text = ((so or b'') + (se or b'')).decode(errors='replace')
+            if text.strip():
+                log(tail(text, 30))
+            return self.proc.returncode, text
+        except FileNotFoundError as e:
+            raise ScanError(f'Program not found: {cmd[0]}', str(e))
+        finally:
+            self.proc = None
+            if stdout_file:
+                out.close()
+
+    def kill(self):
+        p = self.proc
+        if p and p.poll() is None:
+            try:
+                os.killpg(p.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+    def check_backend(self, backend):
+        if backend == 'naps2' and self.naps2:
+            return self.naps2
+        if backend == 'scanimage' and self.scanimage:
+            return self.scanimage
+        raise ScanError(f'{backend} is not installed.', status=400, code='notinstalled')
+
+    # ---------------------------------------------- devices
+    def devices(self, backend, driver):
+        cmd = self.check_backend(backend)
+        if backend == 'naps2':
+            if driver not in ('sane', 'escl'):
+                raise ScanError('Unknown driver.', status=400)
+            rc, out = self.run(cmd + ['--listdevices', '--driver', driver], timeout=120)
+            names = [l.strip() for l in out.splitlines() if l.strip()]
+            if rc != 0 and not names:
+                raise ScanError('NAPS2 could not list the scanners.', tail(out))
+            # NAPS2 prints one device name per line, e.g. "ET-2860 Series:5844… (epsonscan2)"
+            names = [n for n in dict.fromkeys(names) if not n.lower().startswith(('error', 'warning'))]
+            return [{'id': n, 'name': n} for n in names]
+        rc, out = self.run(cmd + ['-f', '%d\t%v %m\t%t%n'], timeout=120)
+        devs = []
+        for line in out.splitlines():
+            parts = line.split('\t')
+            if len(parts) >= 2 and parts[0].strip():
+                name = parts[1].strip() + (f' ({parts[2].strip()})' if len(parts) > 2 and parts[2].strip() else '')
+                devs.append({'id': parts[0].strip(), 'name': name})
+        if rc != 0 and not devs:
+            raise ScanError('scanimage could not list the scanners.', tail(out))
+        return devs
+
+    # ---------------------------------------------- scanimage device options
+    def sane_options(self, device):
+        if device in self.options:
+            return self.options[device]
+        rc, out = self.run(['scanimage', '-d', device, '-A'], timeout=60)
+        if rc != 0:
+            raise ScanError('scanimage could not open the scanner.', tail(out))
+        opts = {}
+        for line in out.splitlines():
+            m = re.match(r'^\s+(--?[\w-]+)(?:\[=\(([^)]*)\)\])?\s*(.*?)\s*(?:\[([^\]]*)\])?\s*$', line)
+            if not m:
+                continue
+            name, boolvals, spec, cur = m.group(1), m.group(2), m.group(3), m.group(4)
+            o = {'inactive': cur == 'inactive'}
+            if boolvals is not None:
+                o['bool'] = True
+            elif '..' in spec:
+                r = re.match(r'(-?[\d.]+)\.\.(-?[\d.]+)\s*(\w*)', spec)
+                if r:
+                    o['range'] = (float(r.group(1)), float(r.group(2)))
+                    o['unit'] = r.group(3)
+            elif '|' in spec or spec:
+                vals = spec.split('|')
+                if vals:
+                    unit = re.search(r'([a-z%]+)$', vals[-1])
+                    if unit and re.match(r'^[\d.]+[a-z%]+$', vals[-1]):
+                        o['unit'] = unit.group(1)
+                        vals = [re.sub(r'[a-z%]+$', '', v) for v in vals]
+                    o['choices'] = [v for v in vals if v]
+            opts[name] = o
+        self.options[device] = opts
+        return opts
+
+    def glass_size(self, opts):
+        x, y = opts.get('-x', {}), opts.get('-y', {})
+        if x.get('unit') == 'mm' and y.get('unit') == 'mm' and 'range' in x and 'range' in y:
+            return x['range'][1], y['range'][1]
+        return None
+
+    # ---------------------------------------------- scanning
+    def scan(self, p):
+        backend, device = p.get('backend', ''), p.get('device', '')
+        source, mode, size, driver = p.get('source', 'glass'), p.get('mode', 'color'), p.get('size', 'max'), p.get('driver', 'sane')
+        try:
+            dpi = int(p.get('dpi', '300'))
+        except ValueError:
+            dpi = 0
+        if not device or device.startswith('-') or source not in SOURCES or mode not in MODES or not 25 <= dpi <= 4800 \
+                or (size != 'max' and size not in PAGE_SIZES) or driver not in ('sane', 'escl'):
+            raise ScanError('Invalid scan settings.', status=400, code='settings')
+        cmd = self.check_backend(backend)
+        for path in self.pages.values():
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        self.pages = {}
+        job = tempfile.mkdtemp(prefix='job-', dir=self.workdir)
+        self.cancelled = False
+        if backend == 'naps2':
+            files, out = self.scan_naps2(cmd, job, device, driver, source, mode, dpi, size)
+        else:
+            files, out = self.scan_scanimage(job, device, source, mode, dpi, size)
+        if self.cancelled:
+            raise ScanError('Scan cancelled.', status=409, code='cancelled')
+        if not files:
+            raise ScanError('The scanner did not deliver a page.', tail(out), code='nopage')
+        for f in files:
+            self.pages[secrets.token_hex(8)] = f
+        return list(self.pages.keys())
+
+    def scan_naps2(self, cmd, job, device, driver, source, mode, dpi, size):
+        if size == 'max':
+            dims = None
+            if driver == 'sane' and self.scanimage:
+                # NAPS2 shows the SANE model name; ask scanimage for the glass size of the matching device
+                try:
+                    if device not in self.sane_ids:
+                        model = device.rsplit(' (', 1)[0]
+                        self.sane_ids[device] = next((d['id'] for d in self.devices('scanimage', '') if model in d['id']), None)
+                    if self.sane_ids[device]:
+                        dims = self.glass_size(self.sane_options(self.sane_ids[device]))
+                except ScanError:
+                    pass
+            page = f'{dims[0]:g}x{dims[1]:g}mm' if dims else 'a4'
+        else:
+            page = size
+        args = cmd + ['--noprofile', '--driver', driver, '--device', device, '--source', source,
+                      '--dpi', str(dpi), '--bitdepth', mode, '--pagesize', page,
+                      '-o', os.path.join(job, 'page_$(nnnn).png'), '-f', '-v']
+        rc, out = self.run(args, timeout=1800)
+        files = sorted(os.path.join(job, f) for f in os.listdir(job) if f.endswith('.png'))
+        if rc != 0 and not files and not self.cancelled:
+            raise ScanError('NAPS2 reported an error.', tail(out))
+        return files, out
+
+    def scan_scanimage(self, job, device, source, mode, dpi, size):
+        opts = self.sane_options(device)
+        args = ['scanimage', '-d', device, '--format=png']
+
+        def pick(opt, pattern, exclude=None):
+            for c in opts.get(opt, {}).get('choices', []):
+                if re.search(pattern, c, re.I) and not (exclude and re.search(exclude, c, re.I)):
+                    return c
+            return None
+
+        if '--mode' in opts:
+            want = {'color': r'colou?r|rgb', 'gray': r'gr[ae]y', 'bw': r'lineart|mono|binary|black|halftone'}[mode]
+            m = pick('--mode', want)
+            if not m:
+                raise ScanError('This scanner has no ' + {'color': 'color', 'gray': 'greyscale', 'bw': 'black-and-white'}[mode] + ' mode.',
+                                ', '.join(opts['--mode'].get('choices', [])), 400, 'mode-' + mode)
+            args += ['--mode', m]
+        res = opts.get('--resolution', {})
+        if 'range' in res:
+            dpi = int(min(max(dpi, res['range'][0]), res['range'][1]))
+        elif res.get('choices'):
+            nums = [int(float(c)) for c in res['choices'] if re.match(r'^[\d.]+$', c)]
+            if nums:
+                dpi = min(nums, key=lambda n: abs(n - dpi))
+        if res:
+            args += ['--resolution', str(dpi)]
+        batch = source != 'glass'
+        if '--source' in opts:
+            if source == 'glass':
+                s = pick('--source', r'flatbed|platen|glass|normal')
+            elif source == 'feeder':
+                s = pick('--source', r'adf|feeder|document|automatic', r'duplex')
+            else:
+                s = pick('--source', r'duplex') or (pick('--source', r'adf|feeder|document|automatic') if '--duplex' in opts else None)
+            if not s and source == 'glass':
+                s = None              # no flatbed entry: leave the scanner's default
+            elif not s:
+                raise ScanError('This scanner has no document feeder.' if source == 'feeder' else 'This scanner cannot scan both sides.',
+                                ', '.join(opts['--source'].get('choices', [])), 400, 'no' + source)
+            if s:
+                args += ['--source', s]
+            if source == 'duplex' and '--duplex' in opts and not re.search('duplex', s or '', re.I):
+                args += ['--duplex=yes']
+        elif source != 'glass':
+            raise ScanError('This scanner has no document feeder.', status=400, code='nofeeder')
+        dims = self.glass_size(opts)
+        if dims:
+            w, hgt = dims if size == 'max' else (min(PAGE_SIZES[size][0], dims[0]), min(PAGE_SIZES[size][1], dims[1]))
+            args += ['-l', '0', '-t', '0', '-x', f'{w:g}', '-y', f'{hgt:g}']
+        if batch:
+            rc, out = self.run(args + ['--batch=' + os.path.join(job, 'page_%04d.png')], timeout=1800)
+        else:
+            target = os.path.join(job, 'page_0001.png')
+            rc, out = self.run(args, timeout=600, stdout_file=target)
+            if rc != 0 or os.path.getsize(target) == 0:
+                os.remove(target)
+        files = sorted(os.path.join(job, f) for f in os.listdir(job) if f.endswith('.png'))
+        return files, out
+
+
+# ------------------------------------------------------------------ web server
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'RetroPaintScan/' + VERSION
+    helper = None
+
+    def log_message(self, fmt, *args):
+        log('http:', re.sub(r'token=[\w-]+', 'token=…', fmt % args))
+
+    def origin_ok(self):
+        origin = self.headers.get('Origin')
+        return origin is None or origin in ORIGINS or bool(LOCAL_ORIGIN.match(origin))
+
+    def send(self, status, body, ctype='application/json'):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        self.send_response(status)
+        origin = self.headers.get('Origin')
+        if origin and self.origin_ok():
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Vary', 'Origin')
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        if self.headers.get('Host') not in HOSTS or not self.origin_ok():
+            return self.send(403, {'error': 'Forbidden'})
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', self.headers.get('Origin', '*'))
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Allow-Private-Network', 'true')
+        self.send_header('Access-Control-Allow-Local-Network', 'true')
+        self.send_header('Access-Control-Max-Age', '600')
+        self.send_header('Vary', 'Origin')
+        self.end_headers()
+
+    def do_POST(self):
+        # a second helper start hands its token to this running instance
+        hp = self.helper
+        url = urllib.parse.urlsplit(self.path)
+        if url.path != '/_token' or self.headers.get('Host') not in HOSTS or self.headers.get('Origin'):
+            return self.send(403, {'error': 'Forbidden'})
+        length = min(int(self.headers.get('Content-Length') or 0), 4096)
+        try:
+            data = json.loads(self.rfile.read(length) or b'{}')
+            with open(SECRET_FILE, encoding='utf-8') as f:
+                secret = f.read().strip()
+        except (OSError, ValueError):
+            return self.send(400, {'error': 'Bad request'})
+        if not secrets.compare_digest(str(data.get('secret', '')), secret) or not re.match(r'^[\w-]{16,128}$', str(data.get('token', ''))):
+            return self.send(403, {'error': 'Forbidden'})
+        hp.tokens.add(data['token'])
+        hp.last = time.time()
+        log('token added')
+        self.send(200, {'ok': True})
+
+    def do_GET(self):
+        hp = self.helper
+        if self.headers.get('Host') not in HOSTS or not self.origin_ok():
+            log('refused:', self.headers.get('Host'), self.headers.get('Origin'))
+            return self.send(403, {'error': 'This web page may not use the scan helper.', 'code': 'origin'})
+        url = urllib.parse.urlsplit(self.path)
+        q = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}
+        tok = q.get('token', '')
+        if not any(secrets.compare_digest(tok, t) for t in hp.tokens):
+            return self.send(403, {'error': 'Unknown token.', 'code': 'token'})
+        hp.last = time.time()
+        path = url.path.strip('/')
+        try:
+            if path == 'info':
+                return self.send(200, {'app': 'retropaint-scan', 'version': VERSION, 'busy': hp.busy,
+                                       'backends': {'naps2': bool(hp.naps2), 'scanimage': bool(hp.scanimage)}})
+            if path == 'cancel':
+                hp.cancelled = True
+                hp.kill()
+                return self.send(200, {'ok': True})
+            if path == 'quit':
+                self.send(200, {'ok': True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            if path == 'page':
+                f = hp.pages.pop(q.get('id', ''), None)
+                if not f or not os.path.exists(f):
+                    return self.send(404, {'error': 'Page not found.'})
+                with open(f, 'rb') as fh:
+                    data = fh.read()
+                os.remove(f)
+                return self.send(200, data, 'image/png')
+            if path in ('devices', 'scan'):
+                if not hp.lock.acquire(blocking=False):
+                    return self.send(409, {'error': 'The scanner is busy.', 'code': 'busy'})
+                hp.busy = True
+                try:
+                    if path == 'devices':
+                        result = {'devices': hp.devices(q.get('backend', ''), q.get('driver', 'sane'))}
+                    else:
+                        result = {'pages': hp.scan(q)}
+                finally:
+                    hp.busy = False
+                    hp.last = time.time()
+                    hp.lock.release()
+                return self.send(200, result)
+            return self.send(404, {'error': 'Not found'})
+        except ScanError as e:
+            log('error:', e, e.detail)
+            return self.send(e.status, {'error': str(e), 'detail': e.detail, 'code': e.code})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:  # noqa: BLE001 – report everything to the page instead of dying
+            log('crash:', repr(e))
+            return self.send(500, {'error': 'Internal error: ' + repr(e)})
+
+
+def hand_over(token):
+    """Another helper is already running: give it our token."""
+    try:
+        with open(SECRET_FILE, encoding='utf-8') as f:
+            secret = f.read().strip()
+        req = urllib.request.Request(f'http://127.0.0.1:{PORT}/_token', data=json.dumps({'secret': secret, 'token': token}).encode(),
+                                     headers={'Content-Type': 'application/json'}, method='POST')
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status == 200
+    except (OSError, ValueError) as e:
+        log('hand over failed:', e)
+        return False
+
+
+def notify(msg):
+    if shutil.which('notify-send'):
+        subprocess.run(['notify-send', 'RetroPaint Scan', msg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def stop_running():
+    """--stop: end a running helper (used by install.sh)."""
+    try:
+        with open(PID_FILE, encoding='utf-8') as f:
+            pid = int(f.read().strip())
+        with open(f'/proc/{pid}/cmdline', 'rb') as f:
+            if b'retropaint-scan' not in f.read():
+                return 1
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(50):
+            if not os.path.exists(f'/proc/{pid}'):
+                break
+            time.sleep(0.1)
+        return 0
+    except (OSError, ValueError):
+        return 1
+
+
+def main():
+    os.makedirs(CACHE, mode=0o700, exist_ok=True)
+    try:
+        if os.path.getsize(LOG_FILE) > 1_000_000:
+            os.remove(LOG_FILE)
+    except OSError:
+        pass
+    args = sys.argv[1:]
+    foreground = '--foreground' in args
+    if '--version' in args:
+        print('retropaint-scan', VERSION)
+        return 0
+    if '--stop' in args:
+        return stop_running()
+    token = ''
+    for a in args:
+        if a.startswith('retropaint-scan:'):
+            token = urllib.parse.parse_qs(urllib.parse.urlsplit(a).query).get('token', [''])[0]
+        elif a.startswith('--token='):
+            token = a.split('=', 1)[1]
+    if token and not re.match(r'^[\w-]{16,128}$', token):
+        log('invalid token ignored')
+        token = ''
+    log(f'start {VERSION} pid={os.getpid()} token={"yes" if token else "no"}')
+
+    try:
+        server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
+    except OSError:
+        if token and hand_over(token):
+            log('handed token to the running helper')
+            return 0
+        log(f'port {PORT} is in use')
+        notify(f'The scan helper cannot start: port {PORT} is in use.')
+        return 1
+    server.daemon_threads = True
+
+    if not foreground and os.fork() > 0:      # let the browser / xdg-open return at once
+        return 0
+    if not foreground:
+        os.setsid()
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(devnull, fd)
+
+    fd = os.open(SECRET_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.write(fd, secrets.token_hex(32).encode())
+    os.close(fd)
+    with open(PID_FILE, 'w', encoding='utf-8') as f:
+        f.write(str(os.getpid()))
+    helper = Handler.helper = Helper(token)
+    log('backends:', 'naps2' if helper.naps2 else '-', 'scanimage' if helper.scanimage else '-')
+
+    def idle_watch():
+        while True:
+            time.sleep(5)
+            if not helper.busy and time.time() - helper.last > IDLE_SECONDS:
+                log('idle, stopping')
+                server.shutdown()
+                return
+    threading.Thread(target=idle_watch, daemon=True).start()
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+    try:
+        server.serve_forever()
+    finally:
+        helper.kill()
+        server.server_close()
+        shutil.rmtree(helper.workdir, ignore_errors=True)
+        for f in (SECRET_FILE, PID_FILE):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+        log('stopped')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
