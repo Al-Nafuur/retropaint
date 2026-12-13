@@ -612,7 +612,7 @@ function dlgAbout() {
   const box = h('div', { class: 'sysinfo sunken' }, h('table', {}, info.map(([a, b]) => h('tr', {}, h('td', { style: { whiteSpace: 'pre' } }, a), h('td', {}, String(b))))));
   let close;
   const body = h('div', { class: 'vbox about' },
-    h('div', { class: 'hbox top' }, h('img', { src: 'icons/icon-64.png', width: 48, height: 48, alt: '' }), h('div', { class: 'center grow' }, 'RetroPaint', h('br'), T('Version 1.0|Version 1.0')),
+    h('div', { class: 'hbox top' }, h('img', { src: 'icons/icon-64.png', width: 48, height: 48, alt: '' }), h('div', { class: 'center grow' }, 'RetroPaint', h('br'), 'Version ' + APP_VERSION),
       h('button', { class: 'btn raised default', onclick: () => close && close('ok') }, 'OK')),
     h('div', { class: 'center' }, T('Bildbearbeitung im Stil der 90er-Jahre – läuft offline im Browser.|1990s-style image editing – runs offline in the browser.')),
     fGroup('Systeminformationen|System information', box));

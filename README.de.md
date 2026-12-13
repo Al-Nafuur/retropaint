@@ -47,6 +47,8 @@ In Firefox wird beim Speichern eine Datei in den Download-Ordner gelegt (Firefox
 - **Sonstiges:** Bildschirmaufnahme, mehrstufiges Rückgängig/Wiederherstellen, Wiederholen, Vorschau (Proof) in allen Effekt-Dialogen,
   Histogramm, mehrere Bildfenster (überlappend/nebeneinander), deutsch/englisch umschaltbar
 
+Änderungen je Version: [CHANGELOG.md](CHANGELOG.md) (englisch)
+
 ## Eigene Kopie veröffentlichen (GitHub Pages)
 
 1. Das Repository auf GitHub forken (oder einen Klon in ein eigenes, neues Repository pushen).

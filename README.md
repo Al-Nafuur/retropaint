@@ -46,6 +46,8 @@ In Firefox, saving puts a file into the Downloads folder (Firefox cannot overwri
 - **Other:** screen capture, multi-level undo/redo, repeat last command, preview (proof) in all effect dialogs,
   histogram, multiple image windows (cascade/tile), English/German switchable
 
+What changed in each version: [CHANGELOG.md](CHANGELOG.md)
+
 ## Publishing your own copy (GitHub Pages)
 
 1. Fork the repository on GitHub (or push a clone to a new repository of your own).
