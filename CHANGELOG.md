@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2 – 2026-12-13
+
+- **Zooming resizes the image window**, as in Paint Shop Pro 4.12: the right and bottom edges follow the image size, at most up to the right and bottom edge of the workspace; the top left corner stays put. This was already available as *File > Preferences > Fit window to image when zooming*, but switched off. It is now on by default, also for existing settings; you can still switch it off there.
+- The point under the zoom tool now stays in place when the window grows or shrinks.
+- Greyscale images whose palette gets colors in *Colors > Edit Palette* become 256-color images, as in Paint Shop Pro. Before, colors painted into them afterwards could end up outside the palette.
+
 ## 1.2.1 – 2026-12-13
 
 - **Faster scanning with NAPS2:** if NAPS2 has a profile for the scanner, the scan helper uses it automatically. The scanner then starts after about 1 second instead of about 10, because NAPS2 no longer searches all SANE drivers first. The settings in the Acquire dialog still take precedence.

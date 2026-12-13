@@ -361,7 +361,11 @@ async function dlgEditPalette() {
     if (isMask) return im; const out = cloneImageData(im), d = out.data;
     for (let i = 0; i < d.length; i += 4) { const n = changes.get(d[i] + ',' + d[i + 1] + ',' + d[i + 2]); if (n) { d[i] = n[0]; d[i + 1] = n[1]; d[i + 2] = n[2]; } }
     return out;
-  }, true, d => { d.palette = pal; if (d.trans) { const n = changes.get(d.trans.join()); if (n) d.trans = n.slice(); } });
+  }, true, d => {
+    d.palette = pal; if (d.trans) { const n = changes.get(d.trans.join()); if (n) d.trans = n.slice(); }
+    // Bekommt ein Graustufenbild bunte Palettenfarben, wird es wie in PSP ein 256-Farben-Bild
+    if (d.depth === 'gray' && !pal.every(c => c[0] === c[1] && c[1] === c[2])) d.depth = 8;
+  });
 }
 
 // ---------------------------------------------------------------- Palettentransparenz

@@ -1,8 +1,8 @@
 'use strict';
 // ---------------------------------------------------------------- Anwendung
-const APP_VERSION = '1.2.1'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
+const APP_VERSION = '1.2.2'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
 const PREF_DEFAULTS = {
-  undoLevels: 30, undoMB: 768, jpegQ: 90, askJpeg: true, recentCount: 4, tooltips: true, autoFit: false, precise: false, grid: true, confirmClose: true, autoProof: true,
+  undoLevels: 30, undoMB: 768, jpegQ: 90, askJpeg: true, recentCount: 4, tooltips: true, autoFit: true, precise: false, grid: true, confirmClose: true, autoProof: true,
   show: { toolbar: true, tools: true, colors: true, controls: true, histogram: false, status: true },
   capture: { kind: 'screen', delay: 0, cursor: false, minimize: false }, newImg: null, rotate: null, scan: null,
   dock: { rows: [['toolbar', 'tools', 'controls']], float: {} },
@@ -43,6 +43,9 @@ const app = {
     try { p = JSON.parse(localStorage.getItem('rp.prefs') || '{}'); o = JSON.parse(localStorage.getItem('rp.opts') || '{}'); } catch (e) {}
     this.prefs = { ...PREF_DEFAULTS, ...p, show: { ...PREF_DEFAULTS.show, ...(p.show || {}) }, capture: { ...PREF_DEFAULTS.capture, ...(p.capture || {}) } };
     this.prefs.dock = p.dock && p.dock.rows ? p.dock : JSON.parse(JSON.stringify(PREF_DEFAULTS.dock));
+    // Einstellungen von vor 1.2.2: Fenster beim Zoomen anpassen ist jetzt Standard (wie in PSP 4.12)
+    if (p.autoFit === false && !(p.v >= 2)) this.prefs.autoFit = true;
+    this.prefs.v = 2;
     for (const k in TOOL_DEFAULTS) this.opts[k] = { ...TOOL_DEFAULTS[k], ...((o.tools || {})[k] || {}) };
     if (o.fg) this.fg = o.fg; if (o.bg) this.bg = o.bg; if (o.tool && TOOLS[o.tool]) this.toolId = o.tool;
     if (o.fxParams) this.fxParams = o.fxParams;
@@ -894,7 +897,11 @@ async function selfTest() {
     const d2 = new ImageDoc(60, 40, { bg: [255, 255, 255], depth: 'gray', palette: PAL_GRAY }), v2 = app.addDoc(d2);
     app.setTool('paintbrush'); const pt = app.tool; pt.down(v2, ev, { x: 5, y: 5 }, 0); pt.move(v2, ev, { x: 50, y: 30 }, 0); pt.up(v2, ev, { x: 50, y: 30 }, 0);
     const gp = d2.img.data; assert([...Array(gp.length / 4).keys()].every(i => gp[i * 4] === gp[i * 4 + 1] && gp[i * 4] === gp[i * 4 + 2]), 'gray') ; assert(gp.some((x, i) => i % 4 === 0 && x < 255), 'gray painted');
-    for (const vv of [v1, v2]) { vv.win.close(true); app.removeView(vv); }
+    const gpal = PAL_GRAY.map(c => c.slice()); gpal[100] = [255, 0, 0];
+    const d3 = new ImageDoc(60, 40, { bg: [255, 255, 255], depth: 'gray', palette: gpal }), v3 = app.addDoc(d3); app.setFG([30, 160, 220]);
+    app.setTool('paintbrush'); const pt3 = app.tool; pt3.down(v3, ev, { x: 5, y: 5 }, 0); pt3.move(v3, ev, { x: 50, y: 30 }, 0); pt3.up(v3, ev, { x: 50, y: 30 }, 0);
+    assert(onlyPal(d3, gpal), 'edited grey palette');
+    for (const vv of [v1, v2, v3]) { vv.win.close(true); app.removeView(vv); }
     app.setFG(fg0); app.setBG(bg0); app.activateView(v); WM.activate(v.win);
   });
   await ok('scan pages', async () => {
@@ -906,6 +913,16 @@ async function selfTest() {
     assert(SCAN_ERRORS.nofeeder && scanErrText(Object.assign(new Error('x'), { code: 'nofeeder' })) === T(SCAN_ERRORS.nofeeder), 'errors');
   });
   await ok('zoom', () => { v.zoomStep(1); v.zoomStep(1); v.setZoom(1 / 3); v.setZoom(1); });
+  await ok('zoom fits window (PSP)', () => {
+    const fit0 = app.prefs.autoFit; app.prefs.autoFit = true;
+    const d = new ImageDoc(200, 120, { bg: [255, 255, 255] }), vz = app.addDoc(d); vz.setZoom(1); vz.fitWindow();
+    const r1 = vz.win.rect(); vz.setZoom(2); const r2 = vz.win.rect();
+    assert(r2.x === r1.x && r2.y === r1.y && r2.w - r1.w === 200 && r2.h - r1.h === 120, `grow ${JSON.stringify([r1, r2])}`);
+    vz.setZoom(32); const r3 = vz.win.rect(), ws = app.ws;
+    assert(r3.x === r1.x && r3.x + r3.w <= ws.clientWidth && r3.y + r3.h <= ws.clientHeight && r3.x + r3.w >= ws.clientWidth - 2, `cap ${JSON.stringify([r3, ws.clientWidth, ws.clientHeight])}`);
+    vz.setZoom(1); const r4 = vz.win.rect(); assert(r4.w === r1.w && r4.h === r1.h, 'shrink');
+    vz.win.close(true); app.removeView(vz); app.prefs.autoFit = fit0; app.activateView(v); WM.activate(v.win);
+  });
   await ok('menus build', () => { for (let i = 0; i < MENUS.length; i++) { app.menu.openTop(i); } app.menu.closeAll(); });
   await ok('controls render', () => { for (const id of TOOL_ORDER) app.setTool(id); app.ctrlTab = 'paper'; app.setTool('paintbrush'); app.ctrlTab = 'tip'; app.renderControls(); });
   await ok('install', () => {

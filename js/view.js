@@ -99,8 +99,10 @@ class ImageView {
     const a = anchor || { x: (sc.scrollLeft + cw / 2) / this.zoom, y: (sc.scrollTop + ch / 2) / this.zoom };
     const sx = anchor ? a.x * this.zoom - sc.scrollLeft : cw / 2, sy = anchor ? a.y * this.zoom - sc.scrollTop : ch / 2;
     this.zoom = z; this.layout();
-    sc.scrollLeft = a.x * z - sx; sc.scrollTop = a.y * z - sy;
+    // Wie PSP: rechter und unterer Fensterrand folgen der Bildgröße, höchstens bis zum Rand des Arbeitsbereichs.
+    // Die linke obere Ecke bleibt stehen, daher behält der Punkt unter der Lupe danach seine Lage im Fenster.
     if (app.prefs.autoFit && !this.win.max) this.fitWindow();
+    sc.scrollLeft = a.x * z - sx; sc.scrollTop = a.y * z - sy;
     app.updateUI();
   }
   zoomStep(dir, anchor) {

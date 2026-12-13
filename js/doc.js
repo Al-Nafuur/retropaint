@@ -51,7 +51,9 @@ class ImageDoc {
     if (!isPaletted(this) || this.maskEdit) return null;
     const pal = this.palette, key = keyOf(this.trans), c = this._pc;
     if (c && c.pal === pal && c.key === key && c.depth === this.depth) return c.fn;
-    const exact = new Set(pal.map(p => p[0] << 16 | p[1] << 8 | p[2])), cache = new Map(), gray = this.depth === 'gray';
+    const exact = new Set(pal.map(p => p[0] << 16 | p[1] << 8 | p[2])), cache = new Map();
+    // Abkürzung über die Helligkeit nur bei vollständiger Graustufenpalette
+    const gray = this.depth === 'gray' && exact.size === 256 && pal.every(p => p[0] === p[1] && p[1] === p[2]);
     const fn = k => {
       if (exact.has(k)) return k;
       let v = cache.get(k); if (v !== undefined) return v;
