@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.1 – 2026-12-13
+
+- **Text tool:** the font list in *Add Text* showed only one font. It is now a real drop-down list with every font shown in its own typeface.
+  - Without extra permission, RetroPaint checks about 90 common Linux, Windows and Mac fonts and lists the installed ones (this also works in Firefox).
+  - *Load installed fonts* (Chrome/Edge) adds all installed fonts. Once the permission is granted, the dialog loads them automatically.
+  - The generic fonts serif, monospace, cursive and fantasy now work; before, they were always drawn as sans-serif.
+
 ## 1.1 – 2026-12-13
 
 - **Transparency** in the style of Paint Shop Pro 4: each image can have one transparent color.

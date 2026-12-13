@@ -415,10 +415,43 @@ async function dlgSelModify(kind) {
 }
 
 // ---------------------------------------------------------------- Text
-const FONT_LIST = ['DejaVu Sans', 'DejaVu Serif', 'DejaVu Sans Mono', 'Liberation Sans', 'Liberation Serif', 'Liberation Mono', 'Noto Sans', 'Noto Serif', 'Ubuntu', 'Cantarell',
-  'FreeSans', 'FreeSerif', 'FreeMono', 'Arial', 'Times New Roman', 'Courier New', 'Verdana', 'Georgia', 'Comic Sans MS', 'Impact', 'sans-serif', 'serif', 'monospace', 'cursive', 'fantasy'];
-let localFonts = null;
-function textFont(o, px) { return `${o.italic ? 'italic ' : ''}${o.bold ? 'bold ' : ''}${px}px "${o.font}", sans-serif`; }
+// Schriften: ohne Berechtigung werden gängige Schriften auf Vorhandensein geprüft;
+// mit „Load installed fonts“ (Chrome/Edge) kommen alle installierten Schriften dazu
+const FONT_GENERIC = ['sans-serif', 'serif', 'monospace', 'cursive', 'fantasy'];
+const FONT_CANDIDATES = ['DejaVu Sans', 'DejaVu Sans Mono', 'DejaVu Serif', 'Liberation Sans', 'Liberation Sans Narrow', 'Liberation Serif', 'Liberation Mono',
+  'Noto Sans', 'Noto Serif', 'Noto Sans Mono', 'Noto Mono', 'Ubuntu', 'Ubuntu Mono', 'Ubuntu Condensed', 'Cantarell', 'Open Sans', 'Roboto', 'Roboto Mono', 'Roboto Slab',
+  'Lato', 'Source Sans Pro', 'Source Serif Pro', 'Source Code Pro', 'Fira Sans', 'Fira Mono', 'Droid Sans', 'Droid Serif', 'Droid Sans Mono', 'Linux Libertine O',
+  'Linux Biolinum O', 'Comic Neue', 'Purisa', 'FreeSans', 'FreeSerif', 'FreeMono', 'Nimbus Sans', 'Nimbus Sans Narrow', 'Nimbus Roman', 'Nimbus Mono PS', 'URW Bookman',
+  'URW Gothic', 'C059', 'P052', 'Z003', 'Bitstream Charter', 'Courier 10 Pitch', 'Arial', 'Arial Black', 'Arial Narrow', 'Helvetica', 'Times New Roman', 'Times',
+  'Courier New', 'Courier', 'Verdana', 'Georgia', 'Tahoma', 'Trebuchet MS', 'Comic Sans MS', 'Impact', 'Calibri', 'Cambria', 'Candara', 'Consolas', 'Constantia',
+  'Corbel', 'Segoe UI', 'Segoe Print', 'Segoe Script', 'Palatino Linotype', 'Book Antiqua', 'Garamond', 'Century Gothic', 'Franklin Gothic Medium', 'Lucida Console',
+  'Lucida Sans Unicode', 'MS Sans Serif', 'MS Serif', 'Wingdings', 'Webdings', 'Symbol', 'Gill Sans', 'Futura', 'Optima', 'Menlo', 'Monaco', 'Avenir', 'Baskerville',
+  'Didot', 'American Typewriter', 'Chalkboard', 'Marker Felt', 'Papyrus', 'Brush Script MT'];
+let localFonts = null, detectedFonts = null;
+// Eine Schrift gilt als installiert, wenn sie einen Probetext anders breit setzt als die Ersatzschriften
+function fontInstalled(g, name) {
+  const s = 'mmmmmmmmmmlli WW@#%&1234567890 ÄÖÜß';
+  for (const base of ['monospace', 'serif', 'sans-serif']) {
+    g.font = `72px ${base}`; const w0 = g.measureText(s).width;
+    g.font = `72px "${name}", ${base}`; if (g.measureText(s).width !== w0) return true;
+  }
+  return false;
+}
+function availableFonts() {
+  if (localFonts) return localFonts;
+  if (!detectedFonts) { const g = newCanvas(8, 8).getContext('2d'); detectedFonts = FONT_CANDIDATES.filter(n => fontInstalled(g, n)).sort((a, b) => a.localeCompare(b)); }
+  return detectedFonts;
+}
+// ask = false: nur laden, wenn die Berechtigung schon erteilt ist (keine Rückfrage)
+async function loadLocalFonts(ask) {
+  if (!window.queryLocalFonts) return false;
+  if (!ask) { try { if ((await navigator.permissions.query({ name: 'local-fonts' })).state !== 'granted') return false; } catch (e) { return false; } }
+  const fam = [...new Set((await window.queryLocalFonts()).map(x => x.family))].filter(n => n && !n.startsWith('.')).sort((a, b) => a.localeCompare(b));
+  if (!fam.length) return false;
+  localFonts = fam; return true;
+}
+const fontCSS = n => FONT_GENERIC.includes(n) ? n : `"${n.replace(/"/g, '')}"`;
+function textFont(o, px) { return `${o.italic ? 'italic ' : ''}${o.bold ? 'bold ' : ''}${px}px ${fontCSS(o.font)}, sans-serif`; }
 function renderTextImg(o, color) {
   const px = Math.max(1, Math.round(o.size * 96 / 72)), font = textFont(o, px);
   const meas = newCanvas(1, 1).getContext('2d'); meas.font = font;
@@ -442,16 +475,29 @@ function renderTextImg(o, color) {
 async function textDialog(v, p, btn) {
   const doc = v.doc, o = app.opts.text, t = { ...o };
   t.style = (o.bold ? 'b' : '') + (o.italic ? 'i' : '') || 'r';
-  const dl = h('datalist', { id: 'rp-fonts' }); (localFonts || FONT_LIST).forEach(f => dl.append(h('option', { value: f })));
   const sample = h('div', { class: 'textsample sunken' }, 'AaBbYyZz');
   const ta = h('textarea', { class: 'inp sunken', rows: 4, style: { width: '100%' } }); ta.value = t.text;
   const upd = () => { t.bold = t.style.includes('b'); t.italic = t.style.includes('i'); sample.style.font = textFont(t, Math.min(40, Math.round(t.size * 96 / 72))); sample.style.textDecoration = (t.underline ? 'underline ' : '') + (t.strike ? 'line-through' : ''); sample.style.color = cssColor(toolColor(btn)); sample.textContent = t.text.split('\n')[0] || 'AaBbYyZz'; };
   ta.addEventListener('input', () => { t.text = ta.value; upd(); });
-  const fontF = fText(t, 'font', '&Schriftart:|&Name:', { width: 180, onchange: upd }); fontF.input.setAttribute('list', 'rp-fonts');
+  // Schriftauswahl: Liste aller verfügbaren Schriften, jede in ihrer eigenen Darstellung
+  const fontSel = h('select', { class: 'inp sunken fontsel' });
+  const fillFonts = () => {
+    const list = availableFonts(), names = [...list, ...FONT_GENERIC.filter(n => !list.includes(n))];
+    if (!names.includes(t.font)) names.unshift(t.font);
+    fontSel.innerHTML = ''; for (const n of names) fontSel.append(h('option', { value: n, style: { fontFamily: fontCSS(n) } }, n));
+    fontSel.value = t.font;
+  };
+  fontSel.addEventListener('change', () => { t.font = fontSel.value; upd(); });
+  fillFonts();
+  const fontF = h('label', { class: 'frow' }, h('span', { class: 'flabel', html: accHTML(T('&Schriftart:|&Name:')) }), fontSel);
+  const fontsLoaded = () => { fillFonts(); loadBtn.disabled = true; loadBtn.dataset.tip = T(`${localFonts.length} installierte Schriften geladen|${localFonts.length} installed fonts loaded`); };
   const loadBtn = window.queryLocalFonts ? h('button', { class: 'btn raised', html: accHTML(T('Installierte Schriften &laden|&Load installed fonts')), onclick: async () => {
-    try { const f = await window.queryLocalFonts(); localFonts = [...new Set(f.map(x => x.family))].sort(); dl.innerHTML = ''; localFonts.forEach(x => dl.append(h('option', { value: x }))); loadBtn.disabled = true; } catch (e) { msgbox(e.message, { icon: 'warn' }); }
+    try { if (await loadLocalFonts(true)) fontsLoaded(); else msgbox(T('Der Browser hat keine Schriften geliefert. Wurde die Berechtigung abgelehnt? Sie lässt sich über das Schloss-Symbol links in der Adressleiste wieder erlauben.|The browser returned no fonts. Was the permission denied? You can allow it again via the lock icon at the left of the address bar.'), { icon: 'warn' }); }
+    catch (e) { msgbox(e.message, { icon: 'warn' }); }
   } }) : null;
-  const body = h('div', { class: 'vbox' }, dl,
+  if (loadBtn && localFonts) loadBtn.disabled = true;
+  else if (loadBtn) loadLocalFonts(false).then(ok => { if (ok) fontsLoaded(); }, () => {});
+  const body = h('div', { class: 'vbox' },
     h('div', { class: 'hbox top' },
       fGroup('Schrift|Font', h('div', { class: 'hbox' }, fontF, loadBtn), fSelect(t, 'style', 'S&til:|S&tyle:', [['r', 'Normal|Regular'], ['i', 'Kursiv|Italic'], ['b', 'Fett|Bold'], ['bi', 'Fett kursiv|Bold Italic']], upd),
         fNum(t, 'size', '&Größe (Punkt):|&Size (points):', 4, 1000, { slider: false, onchange: upd })),

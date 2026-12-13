@@ -1,6 +1,6 @@
 'use strict';
 // ---------------------------------------------------------------- Anwendung
-const APP_VERSION = '1.1'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
+const APP_VERSION = '1.1.1'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
 const PREF_DEFAULTS = {
   undoLevels: 30, undoMB: 768, jpegQ: 90, askJpeg: true, recentCount: 4, tooltips: true, autoFit: false, precise: false, grid: true, confirmClose: true, autoProof: true,
   show: { toolbar: true, tools: true, colors: true, controls: true, histogram: false, status: true },
@@ -850,6 +850,11 @@ async function selfTest() {
       for (const vv of [...d.views]) { vv.win.close(true); app.removeView(vv); }
     }
     app.activateView(v);
+  });
+  await ok('text dialog fonts', async () => {
+    app.activateView(v); const pr = textDialog(v, { x: 10, y: 10 }, 0); await sleep(30);
+    const sel = document.querySelector('.modal .fontsel'); assert(sel && sel.options.length > FONT_GENERIC.length + 2, 'fonts ' + (sel && sel.options.length));
+    log('fonts', sel.options.length); document.querySelector('.modal').closeDialog('cancel'); await pr;
   });
   await ok('recent files', async () => {
     const prev = app.prefs.recentCount; app.prefs.recentCount = 4; app.activateView(v);

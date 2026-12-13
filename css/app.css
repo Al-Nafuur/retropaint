@@ -202,6 +202,7 @@ table.info td { padding: 2px 10px 2px 2px; vertical-align: top; }
 .scrollbox { max-height: 60vh; overflow: auto; background: #fff; padding: 6px 10px; user-select: text; -webkit-user-select: text; }
 .help h3 { margin: 10px 0 4px; font-size: 12px; color: var(--title); }
 .help p { margin: 2px 0 6px; max-width: 560px; }
+.fontsel { width: 200px; }
 .textsample { height: 54px; overflow: hidden; background: #fff; padding: 4px 8px; white-space: nowrap; width: 540px; }
 .about img { margin-right: 10px; }
 
