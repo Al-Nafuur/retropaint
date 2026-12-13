@@ -39,8 +39,10 @@ In Firefox, saving puts a file into the Downloads folder (Firefox cannot overwri
 - **Image:** flip, mirror, rotate (also by any angle), add borders, crop, resize/resample, 15 deformations + deformation browser,
   filters (blur, edge, noise, sharpen, other) + filter browser, user-defined 5×5 filters, image arithmetic
 - **Colors:** brightness/contrast, gamma, highlight/midtone/shadow, hue/saturation/lightness, RGB, colorize, grayscale,
-  equalize/stretch, negative, posterize, solarize, decrease color depth (2/16/256/32K/64K/X colors, with dithering), edit/load/save palette (JASC-PAL)
-- **Files:** open PNG, JPEG, GIF, BMP, WebP, TGA, PCX, ICO, SVG; save PNG, JPEG, GIF, BMP, WebP, TGA, PCX; browse (thumbnails), batch conversion, print
+  equalize/stretch, negative, posterize, solarize, decrease color depth (2/16/256/32K/64K/X colors, with dithering), edit/load/save palette (JASC-PAL),
+  palette transparency (one transparent color, shown as a checkerboard)
+- **Files:** open PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX, ICO, SVG; save PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX;
+  transparency is kept for GIF, PNG, TIFF and WebP; recent files list; browse (thumbnails), batch conversion, print
 - **Other:** screen capture, multi-level undo/redo, repeat last command, preview (proof) in all effect dialogs,
   histogram, multiple image windows (cascade/tile), English/German switchable
 

@@ -82,6 +82,7 @@ body.dragging-bar, body.dragging-bar * { cursor: move !important; }
 .swatch { position: absolute; cursor: pointer; border: 1px solid #000; box-shadow: inset 1px 1px var(--hi), 1px 1px 0 var(--shadow); }
 .swatch.fg { left: 2px; top: 2px; width: 34px; height: 26px; z-index: 2; }
 .swatch.bg { left: 20px; top: 14px; width: 36px; height: 30px; z-index: 1; }
+.colorchip { display: inline-block; width: 26px; height: 14px; border: 1px solid #000; vertical-align: middle; margin: 0 10px 0 4px; flex: none; }
 
 .swapbtn { position: absolute; border: none; padding: 0; background: none; cursor: pointer; left: 3px; top: 31px; width: 13px; height: 13px; z-index: 3; }
 

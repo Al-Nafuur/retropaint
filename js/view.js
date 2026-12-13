@@ -9,6 +9,12 @@ function checkerPattern(g) {
   if (!_checker) { const c = newCanvas(4, 4), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 4, 4); x.fillStyle = '#000'; x.fillRect(0, 0, 2, 2); x.fillRect(2, 2, 2, 2); _checker = c; }
   return g.createPattern(_checker, 'repeat');
 }
+// Transparente Pixel: grau-weißes Schachbrett (8 Pixel), damit es sich vom Fensterhintergrund abhebt
+let _transChecker = null;
+function transPattern(g) {
+  if (!_transChecker) { const c = newCanvas(16, 16), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#c0c0c0'; x.fillRect(0, 0, 8, 8); x.fillRect(8, 8, 8, 8); _transChecker = c; }
+  return g.createPattern(_transChecker, 'repeat');
+}
 
 class ImageView {
   constructor(doc, o = {}) {
@@ -56,6 +62,7 @@ class ImageView {
     g.imageSmoothingEnabled = z < 1; g.imageSmoothingQuality = 'medium';
     if (ix1 > ix0 && iy1 > iy0) {
       const dx = ix0 * z - sl, dy = iy0 * z - st, dw = (ix1 - ix0) * z, dh = (iy1 - iy0) * z;
+      if (d.showTrans) { g.fillStyle = transPattern(g); g.fillRect(dx, dy, dw, dh); }
       g.drawImage(d.canvas, ix0, iy0, ix1 - ix0, iy1 - iy0, dx, dy, dw, dh);
       if (d.mask && d.maskView && !d.maskEdit) g.drawImage(d.maskOverlay(), ix0, iy0, ix1 - ix0, iy1 - iy0, dx, dy, dw, dh);
     }

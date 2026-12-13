@@ -73,6 +73,10 @@
         ],
         "image/x-pcx": [
           ".pcx"
+        ],
+        "image/tiff": [
+          ".tif",
+          ".tiff"
         ]
       }
     }

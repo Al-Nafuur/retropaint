@@ -1,8 +1,8 @@
 // Service Worker: Netz zuerst, bei fehlender Verbindung aus dem Cache (Offline-Betrieb)
-const CACHE = 'retropaint-v8';
+const CACHE = 'retropaint-v9';
 const FILES = ['./', './index.html', './manifest.webmanifest', './css/app.css', './icons/icon-32.png', './icons/icon-64.png', './icons/icon-192.png', './icons/icon-512.png',
   './icons/icon-maskable-192.png', './icons/icon-maskable-512.png',
-  ...['i18n', 'util', 'selection', 'doc', 'brush', 'filters', 'icons', 'ui', 'view', 'colorpal', 'tools', 'dialogs', 'fileio', 'app'].map(n => `./js/${n}.js`)];
+  ...['i18n', 'util', 'codecs', 'selection', 'doc', 'brush', 'filters', 'icons', 'ui', 'view', 'colorpal', 'tools', 'dialogs', 'fileio', 'app'].map(n => `./js/${n}.js`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

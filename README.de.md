@@ -40,8 +40,10 @@ In Firefox wird beim Speichern eine Datei in den Download-Ordner gelegt (Firefox
 - **Bild:** spiegeln, drehen (auch frei), Rand, Zuschneiden, Größe ändern/Neu aufbauen, 15 Verformungen + Browser,
   Filter (Weichzeichnen, Kanten, Rauschen, Schärfen, Andere) + Filterbrowser, benutzerdefinierte 5×5-Filter, Bildarithmetik
 - **Farben:** Helligkeit/Kontrast, Gamma, Lichter/Mitteltöne/Schatten, Farbton/Sättigung/Helligkeit, RGB, Kolorieren, Graustufen,
-  Ausgleichen/Strecken, Negativ, Posterisieren, Solarisieren, Farbtiefe verringern (2/16/256/32K/64K/X Farben, mit Rasterung), Palette bearbeiten/laden/speichern (JASC-PAL)
-- **Dateien:** öffnen PNG, JPEG, GIF, BMP, WebP, TGA, PCX, ICO, SVG – speichern PNG, JPEG, GIF, BMP, WebP, TGA, PCX; Durchsuchen (Miniaturen), Stapelkonvertierung, Drucken
+  Ausgleichen/Strecken, Negativ, Posterisieren, Solarisieren, Farbtiefe verringern (2/16/256/32K/64K/X Farben, mit Rasterung), Palette bearbeiten/laden/speichern (JASC-PAL),
+  Palettentransparenz (eine transparente Farbe, als Schachbrett angezeigt)
+- **Dateien:** öffnen PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX, ICO, SVG – speichern PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX;
+  Transparenz bleibt bei GIF, PNG, TIFF und WebP erhalten; Liste zuletzt geöffneter Dateien; Durchsuchen (Miniaturen), Stapelkonvertierung, Drucken
 - **Sonstiges:** Bildschirmaufnahme, mehrstufiges Rückgängig/Wiederherstellen, Wiederholen, Vorschau (Proof) in allen Effekt-Dialogen,
   Histogramm, mehrere Bildfenster (überlappend/nebeneinander), deutsch/englisch umschaltbar
 

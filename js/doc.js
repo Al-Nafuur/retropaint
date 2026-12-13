@@ -10,6 +10,8 @@ class ImageDoc {
     this.mask = null; this.maskEdit = false; this.maskView = false; this._ovl = null;
     this._sel = null; this.floating = null; this._weights = undefined;
     this.depth = opt.depth || 24; this.palette = opt.palette || null;
+    // Transparente Farbe (wie „Set Palette Transparency“ in PSP 4); transView zeigt diese Pixel als Schachbrett
+    this.trans = opt.trans ? opt.trans.slice(0, 3) : null; this.transView = opt.transView ?? !!opt.trans;
     this.undo = []; this.redo = []; this._tx = null; this._ftx = null;
     this.views = []; this.handle = opt.handle || null; this.fileName = opt.fileName || null; this.fileType = opt.fileType || null;
     this.fileSize = opt.fileSize || 0; this.fileDate = opt.fileDate || null; this.dirty = false;
@@ -19,15 +21,23 @@ class ImageDoc {
   set sel(s) { this._sel = s; this._weights = undefined; }
   get target() { return this.maskEdit && this.mask ? this.mask : this.img; }
   get bytes() { return this.w * this.h * 4 * (this.mask ? 2 : 1); }
+  get showTrans() { return !!this.trans && this.transView && !this.maskEdit; }
+  transIndex() { return this.trans && this.palette ? this.palette.findIndex(c => sameColor(c, this.trans)) : -1; }
 
   refresh(r) {
     const t = this.target;
     if (this.canvas.width !== this.w || this.canvas.height !== this.h) { this.canvas.width = this.w; this.canvas.height = this.h; r = null; }
-    if (r) {
-      const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y));
-      const x1 = Math.min(this.w, Math.ceil(r.x + r.w)), y1 = Math.min(this.h, Math.ceil(r.y + r.h));
-      if (x1 > x && y1 > y) this.ctx.putImageData(t, 0, 0, x, y, x1 - x, y1 - y);
-    } else this.ctx.putImageData(t, 0, 0);
+    let x = 0, y = 0, x1 = this.w, y1 = this.h;
+    if (r) { x = Math.max(0, Math.floor(r.x)); y = Math.max(0, Math.floor(r.y)); x1 = Math.min(this.w, Math.ceil(r.x + r.w)); y1 = Math.min(this.h, Math.ceil(r.y + r.h)); }
+    if (x1 > x && y1 > y) {
+      if (this.showTrans && t === this.img) {
+        // Pixel in der transparenten Farbe durchsichtig zeichnen; die Ansicht legt das Schachbrett darunter
+        const reg = new ImageData(cropBuf(t.data, this.w, x, y, x1 - x, y1 - y), x1 - x, y1 - y), d = reg.data, k = keyOf(this.trans);
+        for (let i = 0; i < d.length; i += 4) if ((d[i] << 16 | d[i + 1] << 8 | d[i + 2]) === k) d[i + 3] = 0;
+        this.ctx.putImageData(reg, x, y);
+      } else if (r) this.ctx.putImageData(t, 0, 0, x, y, x1 - x, y1 - y);
+      else this.ctx.putImageData(t, 0, 0);
+    }
     if (t === this.mask) this._ovl = null;
     this.redraw(); bus.emit('docpix', this);
   }
@@ -80,12 +90,12 @@ class ImageDoc {
   }
   snapshot() {
     return { w: this.w, h: this.h, img: cloneImageData(this.img), mask: this.mask && cloneImageData(this.mask), sel: this._sel, fl: this.floating,
-      depth: this.depth, palette: this.palette, maskEdit: this.maskEdit, maskView: this.maskView };
+      depth: this.depth, palette: this.palette, trans: this.trans, maskEdit: this.maskEdit, maskView: this.maskView };
   }
   restore(s) {
     const resized = s.w !== this.w || s.h !== this.h;
     this.w = s.w; this.h = s.h; this.img = cloneImageData(s.img); this.mask = s.mask ? cloneImageData(s.mask) : null;
-    this.sel = s.sel; this.floating = s.fl; this.depth = s.depth; this.palette = s.palette;
+    this.sel = s.sel; this.floating = s.fl; this.depth = s.depth; this.palette = s.palette; this.trans = s.trans || null;
     this.maskEdit = s.maskEdit && !!this.mask; this.maskView = s.maskView; this.maskChanged();
     this.refresh(); if (resized) this.views.forEach(v => { v.layout(); if (!v.win.max) v.fitWindow(); });
   }
@@ -166,17 +176,20 @@ class ImageDoc {
   defloatTx() { if (!this.floating) return; this.begin(T('Verankern|Defloat')); this.end(); }
 
   // ------------------------------------------------ Effekte auf Auswahlbereich
-  // fn(srcImageData, info) -> ImageData gleicher Größe; Quelle ist der Zustand vor der Transaktion
-  applyEffect(fn, pad = 0) {
+  // fn(srcImageData, info) -> ImageData gleicher Größe; Quelle ist der Zustand vor der Transaktion.
+  // keepTrans: transparente Pixel bleiben unverändert (Farb- und Filterfunktionen); false bei Verformungen, Spiegeln, Löschen
+  applyEffect(fn, pad = 0, keepTrans = true) {
     const r = this.effectRect(); if (!r) return;
     const W = this.w, H = this.h, src = this.before;
     const px = Math.max(0, r.x - pad), py = Math.max(0, r.y - pad);
     const pw = Math.min(W, r.x + r.w + pad) - px, ph = Math.min(H, r.y + r.h + pad) - py;
     const region = new ImageData(cropBuf(src, W, px, py, pw, ph), pw, ph);
     const out = fn(region, { x: px, y: py, W, H, rect: r }).data;
-    const t = this.target.data, wts = this.weights(), gray = this.target === this.mask;
+    const t = this.target.data, wts = this.weights(), gray = this.target === this.mask, key = keepTrans && !gray ? keyOf(this.trans) : -1;
     for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
-      const p = y * W + x, i = p * 4, o = ((y - py) * pw + (x - px)) * 4, a = wts ? wts[p] : 255;
+      const p = y * W + x, i = p * 4, o = ((y - py) * pw + (x - px)) * 4;
+      let a = wts ? wts[p] : 255;
+      if (key >= 0 && (src[i] << 16 | src[i + 1] << 8 | src[i + 2]) === key) a = 0;
       let nr = out[o], ng = out[o + 1], nb = out[o + 2];
       if (gray) nr = ng = nb = luma(nr, ng, nb);
       if (a === 255) { t[i] = nr; t[i + 1] = ng; t[i + 2] = nb; }
@@ -197,6 +210,12 @@ class ImageDoc {
     this.maskChanged(); this.refresh(); if (resized) this.views.forEach(v => { v.layout(); if (!v.win.max) v.fitWindow(); });
     this.endFull(); bus.emit('title', this);
   }
+  setTrans(key, label) {
+    this.beginFull(label); this.defloat();
+    this.trans = key ? key.slice(0, 3) : null; if (key) this.transView = true;
+    this.refresh(); this.endFull(); bus.emit('title', this);
+  }
+  setTransView(on) { this.transView = !!on; this.refresh(); bus.emit('title', this); }
   setMask(m, label) {
     this.beginFull(label); this.defloat();
     this.mask = m; if (!m) this.maskEdit = false; else this.maskView = this.maskView || false;

@@ -1,7 +1,7 @@
 'use strict';
 // ---------------------------------------------------------------- Anwendung
 const PREF_DEFAULTS = {
-  undoLevels: 30, undoMB: 768, jpegQ: 90, askJpeg: true, tooltips: true, autoFit: false, precise: false, grid: true, confirmClose: true, autoProof: true,
+  undoLevels: 30, undoMB: 768, jpegQ: 90, askJpeg: true, recentCount: 4, tooltips: true, autoFit: false, precise: false, grid: true, confirmClose: true, autoProof: true,
   show: { toolbar: true, tools: true, colors: true, controls: true, histogram: false, status: true },
   capture: { kind: 'screen', delay: 0, cursor: false, minimize: false }, newImg: null, rotate: null,
   dock: { rows: [['toolbar', 'tools', 'controls']], float: {} },
@@ -10,7 +10,7 @@ const D = () => app.doc;
 
 const app = {
   views: [], view: null, fg: [0, 0, 0], bg: [255, 255, 255], toolId: 'zoom', opts: {}, prefs: {}, clip: null, clipNewer: false,
-  lastFx: null, fxParams: {}, lastBrowse: {}, spaceDown: false, allowUnload: false, ctrlTab: 'tip',
+  lastFx: null, fxParams: {}, lastBrowse: {}, spaceDown: false, allowUnload: false, ctrlTab: 'tip', recent: [],
   get doc() { return this.view ? this.view.doc : null; },
   get tool() { return TOOLS[this.toolId]; },
   docs() { const s = new Set(); for (const v of this.views) s.add(v.doc); return [...s]; },
@@ -33,7 +33,7 @@ const app = {
     setInterval(() => { ANTS_PHASE = (ANTS_PHASE + 1) % 8; for (const v of this.views) if (v.doc.sel && !v.win.min) v.redraw(); }, 120);
     addEventListener('resize', () => { for (const w of WM.list) if (w.max) w.fitParent(); });
     addEventListener('beforeunload', e => { if (!this.allowUnload && this.docs().some(d => d.dirty)) { e.preventDefault(); e.returnValue = ''; } });
-    this.registerSW(); this.launchQueue(); this.bindInstall();
+    this.registerSW(); this.launchQueue(); this.bindInstall(); loadRecent();
     this.hint(''); this.updateUI(); this.openFromParams();
     if (/[?&]selftest/.test(location.search)) setTimeout(() => selfTest(), 300);
   },
@@ -313,9 +313,9 @@ const app = {
     finally { document.body.classList.remove('busy'); }
   },
   busySync(fn) { try { fn(); } catch (e) { console.error(e); } },
-  applyNow(label, fx, pad) {
+  applyNow(label, fx, pad, keepTrans = true) {
     const d = this.doc; if (!d) return;
-    return this.busy(() => { d.begin(label); d.applyEffect(fx, pad); d.end(); this.setLastFx(label, () => this.applyNow(label, fx, pad)); });
+    return this.busy(() => { d.begin(label); d.applyEffect(fx, pad, keepTrans); d.end(); this.setLastFx(label, () => this.applyNow(label, fx, pad, keepTrans)); });
   },
   setLastFx(label, run) { this.lastFx = { label, run }; this.saveOpts(); },
 
@@ -364,12 +364,13 @@ const app = {
   },
   async copy(cut) {
     const d = this.doc; if (!d) return;
-    const img = this.selImage(d); if (!img) return;
+    let img = this.selImage(d); if (!img) return;
+    if (d.trans && !d.maskEdit) img = keyToAlpha(img, d.trans);
     this.clip = img; this.clipNewer = true;
     if (cut) {
       d.begin(T('Ausschneiden|Cut'), true);
       if (d.floating) { d.floating = null; d.sel = null; d.redraw(); }
-      else if (d.sel) { const c = d.maskEdit ? grayOf(this.bg) : this.bg; d.applyEffect(s => { const o = new ImageData(s.width, s.height); fillRGBA(o.data, c); return o; }); d.sel = null; }
+      else if (d.sel) { const c = d.maskEdit ? grayOf(this.bg) : this.bg; d.applyEffect(s => { const o = new ImageData(s.width, s.height); fillRGBA(o.data, c); return o; }, 0, false); d.sel = null; }
       d.end(); d.redraw();
     }
     try {
@@ -395,10 +396,8 @@ const app = {
     if (!img) img = this.clip;
     if (!img) { msgbox(T('Die Zwischenablage enthält kein Bild.|The clipboard does not contain an image.')); return; }
     if (mode === 'new' || !this.doc) {
-      const flat = new ImageData(img.width, img.height); fillRGBA(flat.data, [255, 255, 255]);
-      const fd = flat.data, s = img.data;
-      for (let i = 0; i < s.length; i += 4) { const a = s[i + 3] / 255; fd[i] += (s[i] - fd[i]) * a; fd[i + 1] += (s[i + 1] - fd[i + 1]) * a; fd[i + 2] += (s[i + 2] - fd[i + 2]) * a; }
-      this.addDoc(new ImageDoc(img.width, img.height, { img: flat })); return;
+      const r = importAlpha(cloneImageData(img));
+      this.addDoc(new ImageDoc(img.width, img.height, { img: r.img, trans: r.key })); return;
     }
     const d = this.doc, fi = cloneImageData(img);
     if (mode === 'trans') { const b = this.bg, fd = fi.data; for (let i = 0; i < fd.length; i += 4) if (fd[i] === b[0] && fd[i + 1] === b[1] && fd[i + 2] === b[2]) fd[i + 3] = 0; }
@@ -414,7 +413,7 @@ const app = {
     const d = this.doc; if (!d) return;
     d.begin(T('Löschen|Clear'), true);
     if (d.floating) { d.floating = null; d.redraw(); }
-    else { const c = d.maskEdit ? grayOf(this.bg) : this.bg; d.applyEffect(s => { const o = new ImageData(s.width, s.height); fillRGBA(o.data, c); return o; }); }
+    else { const c = d.maskEdit ? grayOf(this.bg) : this.bg; d.applyEffect(s => { const o = new ImageData(s.width, s.height); fillRGBA(o.data, c); return o; }, 0, false); }
     d.end();
   },
 
@@ -461,13 +460,27 @@ const app = {
   },
   duplicate() {
     const d = this.doc, img = d.composite();
-    const n = new ImageDoc(d.w, d.h, { img, depth: d.depth, palette: d.palette && d.palette.map(c => c.slice()), name: T('Kopie von |Copy of ') + d.name });
+    const n = new ImageDoc(d.w, d.h, { img, depth: d.depth, palette: d.palette && d.palette.map(c => c.slice()), trans: d.trans, transView: d.transView, name: T('Kopie von |Copy of ') + d.name });
     if (d.mask) n.mask = cloneImageData(d.mask);
     this.addDoc(n);
   },
+  // Graustufen: die transparente Farbe wird auf einen im Bild unbenutzten Grauwert gelegt
+  grayscale() {
+    const d = this.doc, key = keyOf(d.trans); let nk = null;
+    return this.busy(() => d.transform(T('Graustufen|Grey Scale'), (img, isMask) => {
+      if (isMask) return img;
+      const out = grayImg(img); if (key < 0) return out;
+      const s = img.data, o = out.data, used = new Uint8Array(256);
+      for (let i = 0; i < s.length; i += 4) if ((s[i] << 16 | s[i + 1] << 8 | s[i + 2]) !== key) used[o[i]] = 1;
+      const g0 = Math.round(luma(d.trans[0], d.trans[1], d.trans[2])); let g = -1;
+      for (let k = 0; k < 256 && g < 0; k++) for (const c of [g0 + k, g0 - k]) if (c >= 0 && c < 256 && !used[c]) { g = c; break; }
+      if (g >= 0) { for (let i = 0; i < s.length; i += 4) if ((s[i] << 16 | s[i + 1] << 8 | s[i + 2]) === key) o[i] = o[i + 1] = o[i + 2] = g; nk = [g, g, g]; }
+      return out;
+    }, true, dd => { dd.depth = 'gray'; dd.palette = PAL_GRAY; dd.trans = nk; }));
+  },
   fullscreen() {
     const d = this.doc; if (!d) return;
-    const ov = h('div', { class: 'fsprev' }), cv = canvasFromImageData(d.composite()); cv.className = 'fsimg';
+    const ov = h('div', { class: 'fsprev' }), cv = canvasFromImageData(d.showTrans ? keyToAlpha(d.composite(), d.trans) : d.composite()); cv.className = 'fsimg';
     ov.append(cv); document.body.append(ov);
     const close = () => { ov.remove(); removeEventListener('keydown', kd, true); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
     const kd = e => { e.preventDefault(); e.stopPropagation(); close(); };
@@ -531,7 +544,13 @@ const app = {
   bindDrop() {
     const ws = this.ws;
     ws.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-    ws.addEventListener('drop', async e => { e.preventDefault(); for (const f of e.dataTransfer.files) await openFile(f, null); });
+    ws.addEventListener('drop', async e => {
+      e.preventDefault();
+      const items = [...e.dataTransfer.items].filter(i => i.kind === 'file');
+      const list = items.length ? items.map(i => ({ f: i.getAsFile(), hd: i.getAsFileSystemHandle ? i.getAsFileSystemHandle().catch(() => null) : null }))
+        : [...e.dataTransfer.files].map(f => ({ f, hd: null }));
+      for (const { f, hd } of list) { if (!f) continue; const handle = await hd; await openFile(f, handle && handle.kind === 'file' ? handle : null); }
+    });
   },
   bindClipboard() {
     document.addEventListener('paste', e => {
@@ -570,18 +589,20 @@ const CMD = {
   clear: { run: () => app.clearSel() }, emptyClip: { run: () => { app.clip = null; }, nodoc: true, en: () => !!app.clip },
   fullscreen: { run: () => app.fullscreen() }, zoom1: { run: () => app.view.setZoom(1), en: () => !!app.view && app.view.zoom !== 1 },
   zoomin: { run: () => app.view.zoomStep(1) }, zoomout: { run: () => app.view.zoomStep(-1) },
-  flip: { run: () => D().sel ? app.applyNow(T('Vertikal spiegeln|Flip'), s => flipImg(s, true), 0) : D().transform(T('Vertikal spiegeln|Flip'), img => flipImg(img, true)) },
-  mirror: { run: () => D().sel ? app.applyNow(T('Horizontal spiegeln|Mirror'), s => flipImg(s, false), 0) : D().transform(T('Horizontal spiegeln|Mirror'), img => flipImg(img, false)) },
+  flip: { run: () => D().sel ? app.applyNow(T('Vertikal spiegeln|Flip'), s => flipImg(s, true), 0, false) : D().transform(T('Vertikal spiegeln|Flip'), img => flipImg(img, true)) },
+  mirror: { run: () => D().sel ? app.applyNow(T('Horizontal spiegeln|Mirror'), s => flipImg(s, false), 0, false) : D().transform(T('Horizontal spiegeln|Mirror'), img => flipImg(img, false)) },
   rotate: { run: () => dlgRotate() }, borders: { run: () => dlgBorders() },
   croptosel: { run: () => { const d = D(), r = d.sel.clipRect(d.w, d.h); if (r) { d.transform(T('Auf Auswahl zuschneiden|Crop to Selection'), img => cropImageData(img, r.x, r.y, r.w, r.h)); app.fitAfterResize(d); } }, en: () => D() && !!D().sel },
   resample: { run: () => dlgResize('resample') }, resize: { run: () => dlgResize('resize') },
   deformBrowser: { run: () => browserDialog('deform') }, filterBrowser: { run: () => browserDialog('filter') },
   userfilter: { run: () => dlgUserFilter() }, arithmetic: { run: () => dlgArithmetic() }, imageinfo: { run: () => dlgImageInfo() },
-  grayscale: { run: () => app.busy(() => D().transform(T('Graustufen|Grey Scale'), (img, isMask) => isMask ? img : grayImg(img), true, d => { d.depth = 'gray'; d.palette = PAL_GRAY; })) },
+  grayscale: { run: () => app.grayscale() },
   equalize: { run: () => app.applyNow(T('Ausgleichen|Equalize'), s => equalizeImg(s), 0) },
   stretch: { run: () => app.applyNow(T('Strecken|Stretch'), s => stretchImg(s), 0) },
   negative: { run: () => app.applyNow(T('Negativ|Negative Image'), s => negativeImg(s), 0) },
   editpal: { run: () => dlgEditPalette() }, loadpal: { run: () => loadPalette() }, savepal: { run: () => savePalette() },
+  settrans: { run: () => dlgTransparency() },
+  viewtrans: { run: () => D().setTransView(!D().transView), en: () => D() && !!D().trans, chk: () => D() && !!D().trans && D().transView },
   incdepth: { run: () => D().transform(T('Farbtiefe erhöhen|Increase Color Depth'), img => img, true, d => { d.depth = 24; d.palette = null; }), en: () => D() && D().depth !== 24 },
   countcolors: { run: () => msgbox(T('Anzahl der verwendeten Farben: |Number of colors used: ') + countColors(D().composite().data).toLocaleString()) },
   capsetup: { run: () => dlgCaptureSetup(), nodoc: true }, capstart: { run: () => captureScreen(app.prefs.capture.kind), nodoc: true },
@@ -610,12 +631,14 @@ const CMD = {
 // ---------------------------------------------------------------- Menüs
 const M = (label, cmd, key) => ({ label, cmd, key });
 const filterItems = g => Object.keys(FILTERS).filter(k => FILTERS[k].g === g).map(k => M(FILTERS[k].n + (FILTERS[k].p ? '...' : ''), 'f:' + k));
-const MENUS = [
-  { label: '&Datei|&File', items: [
+const FILE_ITEMS = [
     M('&Neu...|&New...', 'new', 'Ctrl+N'), M('Ö&ffnen...|&Open...', 'open', 'Ctrl+O'), M('&Durchsuchen...|&Browse...', 'browse', 'Ctrl+B'), M('S&chließen|&Close', 'close'), '-',
     M('&Speichern|&Save', 'save', 'Ctrl+S'), M('Speichern &unter...|Save &As...', 'saveas', 'F12'), M('&Kopie speichern unter...|Save Cop&y As...', 'savecopy', 'Ctrl+F12'), '-',
     M('S&tapelkonvertierung...|Batch Con&version...', 'batch'), '-', M('Dr&ucken...|&Print...', 'print', 'Ctrl+P'), '-',
-    M('&Einstellungen...|Pr&eferences...', 'prefs'), M('RetroPaint &installieren...|&Install RetroPaint...', 'install'), '-', M('&Beenden|E&xit', 'exit')] },
+    M('&Einstellungen...|Pr&eferences...', 'prefs'), M('RetroPaint &installieren...|&Install RetroPaint...', 'install'), '-'];
+const EXIT_ITEM = M('&Beenden|E&xit', 'exit');
+const MENUS = [
+  { label: '&Datei|&File', static: [...FILE_ITEMS, EXIT_ITEM], items: () => [...FILE_ITEMS, ...recentMenuItems(), EXIT_ITEM] },
   { label: '&Bearbeiten|&Edit', items: [
     { label: '&Rückgängig|&Undo', cmd: 'undo', key: 'Ctrl+Z', lbl: () => { const d = D(), e = d && d.undo[d.undo.length - 1]; return T('&Rückgängig|&Undo') + (e ? ': ' + e.label : ''); } },
     { label: '&Wiederherstellen|&Redo', cmd: 'redo', key: 'Ctrl+Alt+Z', lbl: () => { const d = D(), e = d && d.redo[d.redo.length - 1]; return T('&Wiederherstellen|&Redo') + (e ? ': ' + e.label : ''); } },
@@ -646,7 +669,8 @@ const MENUS = [
     M('&Kolorieren...|Colori&ze...', 'a:colorize', 'Shift+L'), M('&Graustufen|Gr&ey Scale', 'grayscale'),
     { label: '&Histogrammfunktionen|Hi&stogram Functions', sub: [M('&Ausgleichen|&Equalize', 'equalize', 'Shift+E'), M('&Strecken|&Stretch', 'stretch', 'Shift+T')] },
     M('&Negativ|&Negative Image', 'negative'), M('&Posterisieren...|&Posterize...', 'a:posterize', 'Shift+Z'), M('&Solarisieren...|Sol&arize...', 'a:solarize'), '-',
-    M('Palette &bearbeiten...|&Edit Palette...', 'editpal', 'Shift+P'), M('Palette &laden...|&Load Palette...', 'loadpal'), M('Palette &speichern...|Sa&ve Palette...', 'savepal'), '-',
+    M('Palette &bearbeiten...|&Edit Palette...', 'editpal', 'Shift+P'), M('Palette &laden...|&Load Palette...', 'loadpal'), M('Palette &speichern...|Sa&ve Palette...', 'savepal'),
+    M('Palettentransparenz &festlegen...|Set Palette &Transparency...', 'settrans'), M('Palettentransparenz anze&igen|V&iew Palette Transparency', 'viewtrans'), '-',
     { label: 'Farbtiefe &erhöhen|In&crease Color Depth', sub: [M('&16 Millionen Farben (24 Bit)|&16 Million Colors (24 bit)', 'incdepth')] },
     { label: 'Farbtiefe &verringern|&Decrease Color Depth', sub: [M('&2 Farben (1 Bit)...|&2 Colors (1 bit)...', 'dec:2'), M('&16 Farben (4 Bit)...|1&6 Colors (4 bit)...', 'dec:16'),
       M('&256 Farben (8 Bit)...|2&56 Colors (8 bit)...', 'dec:256'), M('&32 K Farben (15 Bit)...|&32K Colors (15 bit)...', 'dec:32768'), M('&64 K Farben (16 Bit)...|&64K Colors (16 bit)...', 'dec:65536'),
@@ -686,7 +710,7 @@ const KEYMAP = {}, CMD_LABEL = {};
     if (it.cmd && !CMD_LABEL[it.cmd]) CMD_LABEL[it.cmd] = T(it.label);
     if (it.key && it.cmd) KEYMAP[it.key] = it;
   }
-})(MENUS.flatMap(m => typeof m.items === 'function' ? [] : m.items));
+})(MENUS.flatMap(m => typeof m.items === 'function' ? (m.static || []) : m.items));
 for (const [k, cmd] of [['Shift+F5', 'cascade'], ['Shift+F4', 'tileh'], ['Shift+W', 'newwin'], ['Shift+D', 'duplicate']]) KEYMAP[k] = { cmd };
 KEYMAP['Ctrl+Shift+Z'] = { cmd: 'redo' };
 Object.assign(CMD_LABEL, { cascade: T('Überlappend|Cascade'), help: T('Hilfethemen|Help Topics') });
@@ -768,6 +792,75 @@ async function selfTest() {
     app.activateView(v); const mapped = mapToPalette(doc.composite(), PAL_WIN16, 'fs');
     doc.transform('dec', () => mapped.out, true, d => { d.depth = 4; d.palette = PAL_WIN16; }); assert(countColors(doc.img.data) <= 16, 'colors');
     assert(parsePalette(new TextEncoder().encode(palToJASC(PAL_WIN16)).buffer).length === 16, 'pal parse');
+  });
+  const same = (a, b) => { if (a.width !== b.width || a.height !== b.height) return false; for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i]) return false; return true; };
+  const tiffBack = async (img, o) => decodeTIFF(new Uint8Array(await encodeTIFF(img, o).arrayBuffer()));
+  await ok('TIFF roundtrip', async () => {
+    app.activateView(v); const img = doc.composite();
+    assert(same(await tiffBack(img), img), 'rgb');
+    const m = mapToPalette(img, PAL_WIN16, 'none'); assert(same(await tiffBack(m.out, { pal: PAL_WIN16, idx: m.idx }), m.out), 'pal16');
+    const bw = new ImageData(37, 11); for (let i = 0; i < bw.data.length; i += 4) { const c = (i / 4) % 3 ? 255 : 0; bw.data.set([c, c, c, 255], i); }
+    const pal2 = [[0, 0, 0], [255, 255, 255]]; assert(same(await tiffBack(bw, { pal: pal2, idx: mapToPalette(bw, pal2).idx }), bw), 'pal2');
+    const g = grayImg(img); assert(same(await tiffBack(g, { gray: true }), g), 'gray');
+    const k = cloneImageData(img), key = [255, 0, 255]; for (let y = 5; y < 25; y++) for (let x = 5; x < 45; x++) k.data.set([...key, 255], (y * k.width + x) * 4);
+    const ka = await tiffBack(k, { key }); let bad = 0;
+    for (let i = 0; i < k.data.length; i += 4) { const isK = k.data[i] === 255 && k.data[i + 1] === 0 && k.data[i + 2] === 255; if (ka.data[i + 3] !== (isK ? 0 : 255) || (!isK && (ka.data[i] !== k.data[i] || ka.data[i + 2] !== k.data[i + 2]))) bad++; }
+    assert(bad === 0, 'rgba key ' + bad);
+    const rnd = new Uint8Array(300000); for (let i = 0; i < rnd.length; i++) rnd[i] = i % 7000 < 3000 ? (Math.random() * 256) | 0 : (i >> 6) & 255;
+    const dec = tiffLZWDecode(tiffLZWEncode(rnd), rnd.length); let diff = 0; for (let i = 0; i < rnd.length; i++) if (dec[i] !== rnd[i]) diff++;
+    assert(diff === 0, 'lzw ' + diff);
+    const pb = unpackBits(new Uint8Array([2, 1, 2, 3, 0xFD, 9, 0x80, 0, 7]), 9); assert(pb.join() === '1,2,3,9,9,9,9,7,0', 'packbits ' + pb.join());
+    const viaFile = await readImageFile(new File([encodeTIFF(m.out, { pal: PAL_WIN16, idx: m.idx })], 't.tif')); assert(viaFile.depth === 4 && same(viaFile.img, m.out), 'readImageFile tif');
+  });
+  await ok('transparency', async () => {
+    const t = new ImageData(40, 30), td = t.data;
+    for (let y = 0; y < 30; y++) for (let x = 0; x < 40; x++) { const i = (y * 40 + x) * 4; td.set(x < 20 ? [x * 12, (y % 5) * 40, 60, 255] : [10, 20, 30, 0], i); }
+    td[(1 * 40 + 1) * 4 + 3] = 200; td[(2 * 40 + 2) * 4 + 3] = 100;
+    const r = importAlpha(cloneImageData(t)); assert(r.key && r.semi, 'key');
+    const rk = keyOf(r.key), px = (im, x, y) => { const i = (y * im.width + x) * 4; return im.data[i] << 16 | im.data[i + 1] << 8 | im.data[i + 2]; };
+    assert(px(r.img, 30, 10) === rk && px(r.img, 2, 2) === rk && px(r.img, 1, 1) !== rk && px(r.img, 5, 5) !== rk, 'key pixels');
+    const pal = exactPalette(r.img.data, 256), d2 = new ImageDoc(40, 30, { img: r.img, trans: r.key, palette: pal, depth: 8, name: 'trans' });
+    app.addDoc(d2); const v2 = app.view;
+    assert(d2.ctx.getImageData(30, 10, 1, 1).data[3] === 0 && d2.ctx.getImageData(5, 5, 1, 1).data[3] === 255, 'shown transparent');
+    app.run('viewtrans'); assert(!d2.transView && d2.ctx.getImageData(30, 10, 1, 1).data[3] === 255, 'view off'); app.run('viewtrans');
+    const alphaOK = (back, src, exact) => { let bad = 0; for (let i = 0; i < src.data.length; i += 4) { const isK = (src.data[i] << 16 | src.data[i + 1] << 8 | src.data[i + 2]) === rk; if ((back.data[i + 3] < 128) !== isK || (exact && !isK && (back.data[i] !== src.data[i] || back.data[i + 1] !== src.data[i + 1] || back.data[i + 2] !== src.data[i + 2]))) bad++; } return bad; };
+    for (const ext of ['gif', 'png', 'tif', 'webp']) { const b = await encodeDoc(d2, ext, 100), back = await blobToImageData(b, 'x.' + ext, true); const bad = alphaOK(back, r.img, ext !== 'webp'); assert(bad === 0, ext + ' alpha ' + bad); }
+    const flat = await blobToImageData(await encodeDoc(d2, 'bmp', 90, { flatten: [255, 255, 255] }), 'x.bmp'); assert(px(flat, 30, 10) === 0xFFFFFF, 'flatten bmp');
+    const big = new ImageData(64, 64); for (let i = 0; i < big.data.length; i += 4) big.data.set([(i * 7) & 255, (i * 3) & 255, (i >> 6) & 255, 255], i);
+    for (let i = 0; i < 64 * 10 * 4; i += 4) big.data.set([1, 2, 3, 255], i);
+    const d3 = new ImageDoc(64, 64, { img: big, trans: [1, 2, 3], name: 'big' }); const k3 = keyOf([1, 2, 3]);
+    const bp = await blobToImageData(await encodeDoc(d3, 'png', 90), 'x.png', true); let badp = 0;
+    for (let i = 0; i < big.data.length; i += 4) { const isK = (big.data[i] << 16 | big.data[i + 1] << 8 | big.data[i + 2]) === k3; if ((bp.data[i + 3] === 0) !== isK || (!isK && bp.data[i] !== big.data[i])) badp++; }
+    assert(badp === 0, 'png truecolor tRNS ' + badp);
+    const bg = await blobToImageData(await encodeDoc(d3, 'gif', 90), 'x.gif', true); let badg = 0;
+    for (let i = 0; i < big.data.length; i += 4) { const isK = (big.data[i] << 16 | big.data[i + 1] << 8 | big.data[i + 2]) === k3; if ((bg.data[i + 3] === 0) !== isK) badg++; }
+    assert(badg === 0, 'gif quantized key ' + badg);
+    const p55 = px(d2.img, 5, 5); d2.begin('neg'); d2.applyEffect(s => negativeImg(s), 0); d2.end(); assert(px(d2.img, 30, 10) === rk && px(d2.img, 5, 5) !== p55, 'effect keeps transparent');
+    d2.undoStep();
+    d2.setTrans(null, 'none'); assert(!d2.trans, 'trans off'); d2.undoStep(); assert(sameColor(d2.trans, r.key), 'undo trans');
+    app.activateView(v2); await app.grayscale(); assert(d2.trans && d2.trans[0] === d2.trans[1] && px(d2.img, 30, 10) === keyOf(d2.trans), 'grayscale key');
+    let cnt = 0; for (let i = 0; i < d2.img.data.length; i += 4) if ((d2.img.data[i] << 16 | d2.img.data[i + 1] << 8 | d2.img.data[i + 2]) === keyOf(d2.trans)) cnt++;
+    assert(cnt === 20 * 30 + 1, 'grayscale key count ' + cnt);
+    d3.trans = [1, 2, 3]; app.addDoc(d3); const pal16 = medianCut(withoutKey(big.data, k3), 15).concat([[1, 2, 3]]), m16 = mapToPalette(big, pal16, 'fs', k3, 15);
+    let ck = 0; for (let i = 0; i < 64 * 64; i++) if (m16.idx[i] === 15) ck++; assert(ck === 640, 'decrease keeps key ' + ck);
+    for (const d of [d2, d3]) {
+      app.activateView(d.views[0]); const pr = dlgTransparency(); await sleep(30);
+      const ov = document.querySelector('.modal'); assert(ov && (d !== d2 || ov.querySelectorAll('.palcell').length === d2.palette.length), 'dialog ' + d.name); ov.closeDialog('cancel'); await pr;
+      for (const vv of [...d.views]) { vv.win.close(true); app.removeView(vv); }
+    }
+    app.activateView(v);
+  });
+  await ok('recent files', async () => {
+    const prev = app.prefs.recentCount; app.prefs.recentCount = 4; app.activateView(v);
+    const f = new File([await encodeDoc(doc, 'png', 90)], 'selftest-recent.png', { type: 'image/png' });
+    await addRecent(f, null); await addRecent(f, null);
+    assert(app.recent[0] && app.recent[0].name === 'selftest-recent.png', 'added');
+    assert(app.recent.filter(r => r.name === 'selftest-recent.png').length === 1, 'dedupe');
+    const items = recentMenuItems(); assert(items.length >= 2 && items[0].lbl().includes('selftest-recent.png'), 'menu');
+    const n = app.views.length; await openRecent(app.recent[0]); assert(app.views.length === n + 1, 'reopened');
+    const nv = app.view; nv.win.close(true); app.removeView(nv);
+    for (const r of app.recent.filter(r => r.name === 'selftest-recent.png')) await removeRecent(r.id);
+    app.prefs.recentCount = prev; app.activateView(v); WM.activate(v.win);
   });
   await ok('zoom', () => { v.zoomStep(1); v.zoomStep(1); v.setZoom(1 / 3); v.setZoom(1); });
   await ok('menus build', () => { for (let i = 0; i < MENUS.length; i++) { app.menu.openTop(i); } app.menu.closeAll(); });

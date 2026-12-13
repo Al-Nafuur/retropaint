@@ -81,7 +81,7 @@ async function effectDialog(o) {
   const label = o.label || o.title, padOf = () => typeof o.pad === 'function' ? o.pad(p) : (o.pad || 0);
   doc.begin(label); const tx = doc._tx;
   let lastProof = null, timer = 0;
-  const proof = () => { if (doc._tx !== tx) return; const sig = JSON.stringify(p); if (sig === lastProof) return; lastProof = sig; app.busySync(() => doc.applyEffect(s => o.fx(s, p), padOf())); };
+  const proof = () => { if (doc._tx !== tx) return; const sig = JSON.stringify(p); if (sig === lastProof) return; lastProof = sig; app.busySync(() => doc.applyEffect(s => o.fx(s, p), padOf(), o.keepTrans !== false)); };
   const pv = previewBox(doc, o.preview || 'scale');
   const pvFx = (img, sc) => o.fx(img, o.scaleParams && sc !== 1 ? o.scaleParams(p, sc) : p);
   const changed = () => { clearTimeout(timer); timer = setTimeout(() => pv.update(pvFx), 60); };
@@ -94,7 +94,7 @@ async function effectDialog(o) {
   if (doc._tx !== tx) return;
   if (r === 'ok') {
     proof(); doc.end(); app.fxParams[key] = { ...p };
-    const pp = { ...p }; app.setLastFx(label, () => app.applyNow(label, s => o.fx(s, pp), typeof o.pad === 'function' ? o.pad(pp) : (o.pad || 0)));
+    const pp = { ...p }; app.setLastFx(label, () => app.applyNow(label, s => o.fx(s, pp), typeof o.pad === 'function' ? o.pad(pp) : (o.pad || 0), o.keepTrans !== false));
   } else doc.cancel();
 }
 function runFilter(id, ask = true) {
@@ -107,9 +107,9 @@ function deformFx(D) { return D.fx || ((s, p) => deformImg(s, D.map(p), app.doc 
 function deformScale(p, sc) { const q = { ...p }; for (const k of ['amp', 'wave', 'ha', 'hw', 'va', 'vw']) if (k in q) q[k] = Math.max(k.endsWith('w') || k === 'wave' ? 2 : 0, q[k] * sc); return q; }
 function runDeform(id, ask = true) {
   const D = DEFORMS[id], fx = deformFx(D);
-  if (D.p.length && ask) return effectDialog({ title: T(D.n), key: 'd_' + id, schema: D.p, fx, preview: 'scale', scaleParams: deformScale });
+  if (D.p.length && ask) return effectDialog({ title: T(D.n), key: 'd_' + id, schema: D.p, fx, preview: 'scale', scaleParams: deformScale, keepTrans: false });
   const p = Object.assign(schemaDefaults(D.p), app.fxParams['d_' + id] || {});
-  app.applyNow(T(D.n), s => fx(s, p), 0);
+  app.applyNow(T(D.n), s => fx(s, p), 0, false);
 }
 async function browserDialog(kind) {
   const doc = app.doc; if (!doc) return;
@@ -244,7 +244,7 @@ async function dlgBorders() {
   app.fitAfterResize(doc);
 }
 const FILE_TYPE_NAMES = { png: 'Portable Network Graphics', jpg: 'JPEG - JFIF Compliant', jpeg: 'JPEG - JFIF Compliant', jfif: 'JPEG - JFIF Compliant', gif: 'CompuServe Graphics Interchange',
-  bmp: 'OS/2 or Windows Bitmap', tga: 'Truevision Targa', pcx: 'Zsoft Paintbrush', webp: 'WebP', ico: 'Windows Icon', svg: 'Scalable Vector Graphics', avif: 'AVIF' };
+  bmp: 'OS/2 or Windows Bitmap', tga: 'Truevision Targa', pcx: 'Zsoft Paintbrush', tif: 'Tagged Image File Format', tiff: 'Tagged Image File Format', webp: 'WebP', ico: 'Windows Icon', svg: 'Scalable Vector Graphics', avif: 'AVIF' };
 function dlgImageInfo() {
   const d = app.doc; if (!d) return;
   const bits = { 1: 1, 4: 4, 8: 8, gray: 8, 15: 15, 16: 16, 24: 24 }[d.depth] || 24;
@@ -254,7 +254,7 @@ function dlgImageInfo() {
   const grp = (title, rows) => fGroup(title, h('table', { class: 'infotab' }, rows.map(([a, b]) => h('tr', {}, h('td', {}, T(a)), h('td', { class: 'r' }, String(b))))));
   const body = h('div', { class: 'vbox imginfo' },
     grp('Bild|Image', [['Breite:|Width:', d.w], ['Höhe:|Height:', d.h], ['Bits pro Pixel:|Bits Per Pixel:', bits], ['Max. Anzahl Farben:|Max # of Colors:', bits >= 24 ? '16,777,216' : (2 ** bits).toLocaleString('en')]]),
-    grp('Quelldatei|Source File', [['Dateiname:|File Name:', d.fileName || ''], ['Dateityp:|File Type:', FILE_TYPE_NAMES[d.fileType] || ''], ['Untertyp:|Sub Type:', d.fileType ? d.fileType.toUpperCase() : ''], ['Transparenter Index:|Transparent Index:', T('Keiner|None')]]),
+    grp('Quelldatei|Source File', [['Dateiname:|File Name:', d.fileName || ''], ['Dateityp:|File Type:', FILE_TYPE_NAMES[d.fileType] || ''], ['Untertyp:|Sub Type:', d.fileType ? d.fileType.toUpperCase() : ''], ['Transparenter Index:|Transparent Index:', !d.trans ? T('Keiner|None') : isPaletted(d) && d.transIndex() >= 0 ? d.transIndex() : `R ${d.trans[0]}, G ${d.trans[1]}, B ${d.trans[2]}`]]),
     grp('Status|Status', [['Geändert?|Has Been Changed?', yes(d.dirty)], ['Auswahl vorhanden?|Has a Selection?', yes(!!d.sel)], ['Maske vorhanden?|Has Mask Channel?', yes(!!d.mask)]]),
     grp('Speicherbedarf|Memory Used', [['Bild:|Image:', K(imgBytes)], ['Auswahl:|Selection:', K(selBytes)], ['Maske:|Mask:', K(maskBytes)], ['Rückgängig:|Undo:', K(undoBytes)], ['Gesamt:|Total:', K(imgBytes + selBytes + maskBytes + undoBytes)]]));
   return dialog({ title: T('Bildinformationen|Image Information'), body, buttons: [{ id: 'ok', label: 'OK' }], help: T('Zeigt Größe, Farbtiefe, Quelldatei und Speicherbedarf des aktiven Bildes.|Shows size, color depth, source file and memory usage of the active image.') });
@@ -298,13 +298,18 @@ async function dlgDecreaseDepth(kind) {
     fGroup('Reduktionsverfahren|Reduction method', fRadio(v, 'red', [['nearest', '&Nächste Farbe|&Nearest color'], ['ordered', '&Geordnete Rasterung|&Ordered dither'], ['fs', '&Fehlerverteilung|&Error diffusion']])));
   if (await dialog({ title: T('Farbtiefe verringern – |Decrease Color Depth – ') + T(names[kind]), body }) !== 'ok') return;
   await app.busy(() => {
-    const img = doc.composite(); let pal = null, depth = 8;
+    const img = doc.composite(), key = keyOf(doc.trans); let pal = null, depth = 8;
+    const isKey = (d, i) => key >= 0 && (d[i] << 16 | d[i + 1] << 8 | d[i + 2]) === key;
     if (kind === 32768 || kind === 65536) {
       const bits = kind === 32768 ? [5, 5, 5] : [5, 6, 5];
       const q = (val, b) => { const n = (1 << b) - 1; return Math.round(clamp(val, 0, 255) / 255 * n) * 255 / n; };
       doc.transform(T('Farbtiefe verringern|Decrease Color Depth'), (im, isMask) => {
         if (isMask) return im; const out = cloneImageData(im), d = out.data;
-        for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = q(d[i + c] + (v.red === 'ordered' ? (BAYER4[((i >> 2) % im.width & 3) + (((i >> 2) / im.width | 0) & 3) * 4] / 16 - 0.5) * 8 : v.red === 'fs' ? (Math.random() - 0.5) * 6 : 0), bits[c]);
+        for (let i = 0; i < d.length; i += 4) {
+          if (isKey(d, i)) continue; // transparente Pixel bleiben
+          for (let c = 0; c < 3; c++) d[i + c] = q(d[i + c] + (v.red === 'ordered' ? (BAYER4[((i >> 2) % im.width & 3) + (((i >> 2) / im.width | 0) & 3) * 4] / 16 - 0.5) * 8 : v.red === 'fs' ? (Math.random() - 0.5) * 6 : 0), bits[c]);
+          if (isKey(d, i)) d[i + 2] = q(d[i + 2] + (d[i + 2] >= 128 ? -9 : 9), bits[2]); // nicht versehentlich transparent werden
+        }
         return out;
       }, true, d => { d.depth = kind === 32768 ? 15 : 16; d.palette = null; });
       return;
@@ -313,11 +318,12 @@ async function dlgDecreaseDepth(kind) {
     if (v.pal === 'gray' && kind === 2) pal = [[0, 0, 0], [255, 255, 255]];
     else if (v.pal === 'windows') pal = PAL_WIN16;
     else if (v.pal === 'standard') pal = PAL_STANDARD;
-    else pal = medianCut(img.data, n);
+    else pal = key >= 0 ? medianCut(withoutKey(img.data, key), Math.max(1, n - 1)).concat([doc.trans.slice()]) : medianCut(img.data, n);
     let src = img; if (v.pal === 'gray' && kind === 2) src = grayImg(img);
     depth = n <= 2 ? 1 : n <= 16 ? 4 : 8;
-    const mapped = mapToPalette(src, pal, v.red);
-    doc.transform(T('Farbtiefe verringern|Decrease Color Depth'), (im, isMask) => isMask ? im : mapped.out, true, d => { d.depth = depth; d.palette = pal.map(c => c.slice()); });
+    const ki = key >= 0 && src === img ? pal.findIndex(c => keyOf(c) === key) : -1;
+    const mapped = mapToPalette(src, pal, v.red, ki >= 0 ? key : -1, ki);
+    doc.transform(T('Farbtiefe verringern|Decrease Color Depth'), (im, isMask) => isMask ? im : mapped.out, true, d => { d.depth = depth; d.palette = pal.map(c => c.slice()); if (ki < 0) d.trans = null; });
   });
 }
 async function dlgEditPalette() {
@@ -355,7 +361,46 @@ async function dlgEditPalette() {
     if (isMask) return im; const out = cloneImageData(im), d = out.data;
     for (let i = 0; i < d.length; i += 4) { const n = changes.get(d[i] + ',' + d[i + 1] + ',' + d[i + 2]); if (n) { d[i] = n[0]; d[i + 1] = n[1]; d[i + 2] = n[2]; } }
     return out;
-  }, true, d => { d.palette = pal; });
+  }, true, d => { d.palette = pal; if (d.trans) { const n = changes.get(d.trans.join()); if (n) d.trans = n.slice(); } });
+}
+
+// ---------------------------------------------------------------- Palettentransparenz
+// Eine Farbe des Bildes gilt als durchsichtig; GIF, PNG, TIFF und WebP speichern sie als transparent.
+async function dlgTransparency() {
+  const doc = app.doc; if (!doc) return;
+  const pal = isPaletted(doc) ? doc.palette : null, cur = pal ? doc.transIndex() : -1;
+  const nearest = c => { const id = new ImageData(1, 1); id.data.set([c[0], c[1], c[2], 255]); return mapToPalette(id, pal).idx[0]; };
+  const bgKey = pal ? pal[nearest(app.bg)] : app.bg.slice();
+  const v = { mode: !doc.trans ? 'none' : pal && cur >= 0 ? 'index' : 'cur', index: Math.max(0, cur) };
+  const chip = c => h('span', { class: 'colorchip', style: { background: cssColor(c) } });
+  const opts = [['none', '&Keine Transparenz|&No transparency'], ['bg', 'Transparenzwert auf die aktuelle &Hintergrundfarbe setzen|Set the transparency value to the current &background color']];
+  if (pal) opts.push(['index', 'Transparenzwert auf &Paletteneintrag setzen:|Set the transparency value to &palette entry:']);
+  else if (doc.trans) opts.push(['cur', 'Aktuelle transparente &Farbe beibehalten|&Keep the current transparent color']);
+  const radios = fRadio(v, 'mode', opts, () => sync()), rows = radios.children;
+  rows[1].append(chip(bgKey));
+  let num = null, idxChip = null, grid = null;
+  const setIndex = i => { v.index = i; v.mode = 'index'; sync(); };
+  const sync = () => {
+    radios.querySelectorAll('input[type=radio]').forEach((rb, k) => { rb.checked = opts[k][0] === v.mode; });
+    if (!pal) return;
+    idxChip.style.background = cssColor(pal[v.index]);
+    if (+num.input.value !== v.index) num.setValue(v.index);
+    grid.querySelectorAll('.palcell').forEach((c, i) => c.classList.toggle('sel', v.mode === 'index' && i === v.index));
+  };
+  if (pal) {
+    num = fNum(v, 'index', null, 0, pal.length - 1, { slider: false, width: 40, onchange: i => setIndex(i) }); idxChip = chip(pal[v.index]);
+    rows[2].append(num, idxChip);
+    grid = h('div', { class: 'palpanel sunken', style: { height: 'auto', maxHeight: '330px' } });
+    pal.forEach((c, i) => { const cell = h('div', { class: 'palcell', style: { background: cssColor(c) }, 'data-tip': `${i}: R ${c[0]}, G ${c[1]}, B ${c[2]}` }); cell.addEventListener('click', () => setIndex(i)); grid.append(cell); });
+  }
+  const body = h('div', { class: 'vbox' }, radios, grid,
+    pal ? null : h('div', { class: 'small', style: { maxWidth: '380px' } }, T('Tipp: Mit der Pipette und der rechten Maustaste übernehmen Sie eine Bildfarbe als Hintergrundfarbe.|Tip: click the Dropper with the right mouse button to pick an image color as the background color.')));
+  setTimeout(sync, 0);
+  if (await dialog({ title: T('Palettentransparenz festlegen|Set Palette Transparency'), body,
+    help: T('Alle Pixel in der transparenten Farbe werden beim Speichern als GIF, PNG, TIFF oder WebP durchsichtig. Colors > View Palette Transparency zeigt sie als grau-weißes Schachbrett. Malen Sie mit der transparenten Farbe, um Bereiche durchsichtig zu machen.|All pixels in the transparent color become see-through when you save as GIF, PNG, TIFF or WebP. Colors > View Palette Transparency shows them as a grey and white checkerboard. Paint with the transparent color to make areas see-through.') }) !== 'ok') return;
+  const key = v.mode === 'bg' ? bgKey : v.mode === 'index' ? pal[v.index] : v.mode === 'cur' ? doc.trans : null;
+  if (sameColor(key, doc.trans)) { if (key && !doc.transView) doc.setTransView(true); return; }
+  doc.setTrans(key, T('Palettentransparenz festlegen|Set Palette Transparency'));
 }
 
 // ---------------------------------------------------------------- Auswahl ändern
@@ -437,10 +482,11 @@ async function dlgPrefs() {
       fCheck(v, 'grid', 'Pixel&raster ab Zoom 4:1 anzeigen|Show pixel &grid at zoom 4:1 and above'),
       fCheck(v, 'confirmClose', 'Beim Schließen nach &Speichern fragen|Ask to &save when closing')),
     fGroup('Rückgängig|Undo', fNum(v, 'undoLevels', '&Schritte:|&Levels:', 1, 200, { slider: false }), fNum(v, 'undoMB', '&Max. Speicher (MB):|&Max. memory (MB):', 16, 8192, { slider: false })),
-    fGroup('Dateien|Files', fNum(v, 'jpegQ', '&JPEG-Qualität:|&JPEG quality:', 1, 100), fCheck(v, 'askJpeg', 'JPEG-Qualität beim &Speichern abfragen|Ask for JPEG quality when &saving')));
+    fGroup('Dateien|Files', fNum(v, 'jpegQ', '&JPEG-Qualität:|&JPEG quality:', 1, 100), fCheck(v, 'askJpeg', 'JPEG-Qualität beim &Speichern abfragen|Ask for JPEG quality when &saving'),
+      fNum(v, 'recentCount', 'Zuletzt geöffnete &Dateien im Menü:|&Recent files in File menu:', 0, 9, { slider: false })));
   if (await dialog({ title: T('Einstellungen|Preferences'), body }) !== 'ok') return;
   const lang = v.lang; delete v.lang;
-  Object.assign(app.prefs, v); app.savePrefs(); app.applyPrefs();
+  Object.assign(app.prefs, v); app.savePrefs(); app.applyPrefs(); trimRecent();
   if (lang !== LANG) { localStorage.setItem('rp.lang', lang); if (await confirmBox(T('Die Sprache wird nach einem Neustart umgestellt. Jetzt neu laden? (Ungespeicherte Bilder gehen verloren)|The language changes after a restart. Reload now? (Unsaved images will be lost)'))) { app.allowUnload = true; location.reload(); } }
 }
 async function dlgCaptureSetup() {
@@ -469,7 +515,9 @@ const HELP_TOPICS = [
     'Oben finden Sie die Menüleiste, die Symbolleiste, die Werkzeugpalette und die Steuerpalette mit den Optionen des aktiven Werkzeugs. Rechts liegt die Farbpalette.|At the top are the menu bar, the toolbar, the tool palette and the control palette with the options of the active tool. The color palette is on the right.',
     'Mit der linken Maustaste arbeiten Sie mit der Vordergrundfarbe, mit der rechten Maustaste mit der Hintergrundfarbe.|The left mouse button works with the foreground color, the right mouse button with the background color.']],
   ['Bilddateien öffnen|Opening Image Files', ['File > Open öffnet ein oder mehrere Bilder. Bilder lassen sich auch per Ziehen & Ablegen auf den Arbeitsbereich oder mit Ctrl+V aus der Zwischenablage öffnen.|File > Open opens one or more images. You can also drag images onto the workspace or paste them from the clipboard with Ctrl+V.',
-    'Unterstützt werden PNG, JPEG, GIF, BMP, WebP, TGA, PCX, ICO und SVG.|Supported formats: PNG, JPEG, GIF, BMP, WebP, TGA, PCX, ICO and SVG.']],
+    'Unterstützt werden PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX, ICO und SVG.|Supported formats: PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX, ICO and SVG.',
+    'Unten im File-Menü stehen die zuletzt geöffneten Dateien. Chrome und Edge öffnen dabei die echte Datei (nach einer Rückfrage des Browsers). Firefox erlaubt das nicht; dort legt RetroPaint eine Kopie der Datei im Browser-Speicher ab. Wie viele Dateien die Liste zeigt, stellen Sie unter File > Preferences ein (0 schaltet sie ab).|The bottom of the File menu lists recently opened files. Chrome and Edge reopen the real file (after the browser asks for permission). Firefox does not allow this, so RetroPaint keeps a copy of the file in the browser storage there. Set the number of entries under File > Preferences (0 turns the list off).',
+    'Bilder mit Transparenz (z. B. GIF oder PNG) erhalten beim Öffnen eine transparente Farbe. Halbtransparente Pixel werden dabei umgewandelt: unter 50 % Deckkraft durchsichtig, sonst auf Weiß verrechnet.|Images with transparency (e.g. GIF or PNG) get a transparent color when opened. Semi-transparent pixels are converted: below 50% opacity they become see-through, otherwise they are blended onto white.']],
   ['Bilddateien erstellen|Creating Image Files', ['File > New legt ein neues Bild an. Wählen Sie Breite, Höhe, Hintergrundfarbe und Bildtyp (2, 16, 256 oder 16,7 Millionen Farben).|File > New creates a new image. Choose width, height, background color and image type (2, 16, 256 or 16.7 million colors).']],
   ['Bilddateien verwalten|Managing Image Files', ['File > Save speichert das Bild, File > Save As unter neuem Namen oder in einem anderen Format, File > Save Copy As speichert eine Kopie.|File > Save saves the image, File > Save As saves under a new name or format, File > Save Copy As saves a copy.',
     'Mit File > Batch Conversion wandeln Sie viele Dateien auf einmal in ein anderes Format um.|File > Batch Conversion converts many files to another format at once.']],
@@ -482,7 +530,8 @@ const HELP_TOPICS = [
   ['Grundlegende Bildbearbeitung|Basic Image Editing', ['Im Image-Menü spiegeln, drehen, beschneiden und skalieren Sie Bilder. Edit > Undo macht Schritte rückgängig.|Use the Image menu to flip, rotate, crop and resize images. Edit > Undo reverts steps.']],
   ['Malen und Zeichnen|Painting and Drawing', ['Pinsel, Airbrush, Radierer, Klonpinsel, Farbe ersetzen und Retuschieren verwenden die Pinseloptionen der Steuerpalette: Form, Größe, Deckfähigkeit, Härte, Dichte, Schritt und Papiertextur.|Paintbrush, Airbrush, Eraser, Clone Brush, Color Replacer and Retouch use the brush options of the control palette: shape, size, opacity, hardness, density, step and paper texture.',
     'Linie, Formen, Text und Füllen erzeugen Linien, Rechtecke, Ellipsen, Schrift und Farbflächen bzw. Verläufe.|Line, Shapes, Text and Flood Fill create lines, rectangles, ellipses, text and color fills or gradients.']],
-  ['Farbfunktionen|Color Functions', ['Das Colors-Menü passt Helligkeit, Kontrast, Gamma, Farbton und Sättigung an, koloriert, erzeugt Graustufen und Negative und verringert oder erhöht die Farbtiefe.|The Colors menu adjusts brightness, contrast, gamma, hue and saturation, colorizes, creates greyscale and negatives, and decreases or increases the color depth.']],
+  ['Farbfunktionen|Color Functions', ['Das Colors-Menü passt Helligkeit, Kontrast, Gamma, Farbton und Sättigung an, koloriert, erzeugt Graustufen und Negative und verringert oder erhöht die Farbtiefe.|The Colors menu adjusts brightness, contrast, gamma, hue and saturation, colorizes, creates greyscale and negatives, and decreases or increases the color depth.',
+    'Colors > Set Palette Transparency legt eine transparente Farbe fest: die Hintergrundfarbe oder einen Paletteneintrag. Diese Pixel werden beim Speichern als GIF, PNG, TIFF oder WebP durchsichtig. Colors > View Palette Transparency zeigt sie als grau-weißes Schachbrett.|Colors > Set Palette Transparency chooses a transparent color: the background color or a palette entry. These pixels become see-through when you save as GIF, PNG, TIFF or WebP. Colors > View Palette Transparency shows them as a grey and white checkerboard.']],
   ['Bildverarbeitung|Image Processing', ['Image > Filter Browser und Image > Deformations bieten Weichzeichner, Schärfen, Kanten, Rauschen, Prägen, Mosaik sowie Verformungen wie Wirbel, Welle und Kräuseln. Eigene 5×5-Filter legen Sie unter Image > User Defined Filters an.|Image > Filter Browser and Image > Deformations offer blur, sharpen, edge, noise, emboss, mosaic and deformations such as twirl, wave and ripple. Create your own 5×5 filters under Image > User Defined Filters.']],
   ['Masken verwenden|Using Masks', ['Eine Maske schützt Bildbereiche: Schwarz ist geschützt, Weiß bearbeitbar. Masks > Edit lässt Sie die Maske in Graustufen malen, Masks > View zeigt geschützte Bereiche rot an.|A mask protects image areas: black is protected, white is editable. Masks > Edit lets you paint the mask in greys, Masks > View shows protected areas in red.']],
   ['Einstellungen|Preferences', ['File > Preferences stellt Sprache, Rückgängig-Schritte, JPEG-Qualität und weitere Optionen ein.|File > Preferences sets language, undo levels, JPEG quality and other options.']],

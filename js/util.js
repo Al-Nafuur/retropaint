@@ -108,6 +108,7 @@ async function blobToImageData(blob, name = '', keepAlpha = false) {
   const ext = (String(name).split('.').pop() || '').toLowerCase();
   if (ext === 'tga') return decodeTGA(new Uint8Array(await blob.arrayBuffer()));
   if (ext === 'pcx') return decodePCX(new Uint8Array(await blob.arrayBuffer()));
+  if (ext === 'tif' || ext === 'tiff') { const img = await decodeTIFF(new Uint8Array(await blob.arrayBuffer())); return keepAlpha ? img : importAlpha(img).img; }
   let src;
   try { src = await createImageBitmap(blob); }
   catch (e) {
@@ -312,15 +313,16 @@ function medianCut(data, n) {
   return boxes.map(b => { let c = 0, r = 0, g = 0, bl = 0; for (const k of b.bins) { c += cnt[k]; r += sr[k]; g += sg[k]; bl += sb[k]; } return [Math.round(r / c), Math.round(g / c), Math.round(bl / c)]; });
 }
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-function mapToPalette(img, pal, dither = 'none') {
+// key/keyIdx: Pixel in der transparenten Farbe behalten ihren Eintrag; andere Pixel bekommen ihn nie
+function mapToPalette(img, pal, dither = 'none', key = -1, keyIdx = -1) {
   const { width: w, height: hh, data } = img, out = new ImageData(w, hh), o = out.data, idx = new Uint8Array(w * hh);
   const exact = new Map(); pal.forEach((c, i) => { const k = c[0] << 16 | c[1] << 8 | c[2]; if (!exact.has(k)) exact.set(k, i); });
   const cache = new Int16Array(262144).fill(-1);
   const near = (r, g, b) => {
-    const ek = exact.get(r << 16 | g << 8 | b); if (ek !== undefined) return ek;
+    const ek = exact.get(r << 16 | g << 8 | b); if (ek !== undefined && ek !== keyIdx) return ek;
     const k = (r >> 2) << 12 | (g >> 2) << 6 | (b >> 2); let c = cache[k]; if (c >= 0) return c;
     let bd = 1e12; c = 0;
-    for (let j = 0; j < pal.length; j++) { const p = pal[j], dr = r - p[0], dg = g - p[1], db = b - p[2], d = dr * dr * 3 + dg * dg * 4 + db * db * 2; if (d < bd) { bd = d; c = j; } }
+    for (let j = 0; j < pal.length; j++) { if (j === keyIdx) continue; const p = pal[j], dr = r - p[0], dg = g - p[1], db = b - p[2], d = dr * dr * 3 + dg * dg * 4 + db * db * 2; if (d < bd) { bd = d; c = j; } }
     cache[k] = c; return c;
   };
   if (dither === 'fs') {
@@ -328,6 +330,7 @@ function mapToPalette(img, pal, dither = 'none') {
     for (let y = 0; y < hh; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4, e = 3 + x * 3;
+        if (key >= 0 && (data[i] << 16 | data[i + 1] << 8 | data[i + 2]) === key) { idx[y * w + x] = keyIdx; o[i] = data[i]; o[i + 1] = data[i + 1]; o[i + 2] = data[i + 2]; o[i + 3] = 255; continue; }
         const r = clamp(Math.round(data[i] + cur[e]), 0, 255), g = clamp(Math.round(data[i + 1] + cur[e + 1]), 0, 255), b = clamp(Math.round(data[i + 2] + cur[e + 2]), 0, 255);
         const c = near(r, g, b), p = pal[c]; idx[y * w + x] = c;
         o[i] = p[0]; o[i + 1] = p[1]; o[i + 2] = p[2]; o[i + 3] = 255;
@@ -342,7 +345,9 @@ function mapToPalette(img, pal, dither = 'none') {
   } else {
     const spread = dither === 'ordered' ? 255 / Math.cbrt(pal.length) : 0;
     for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4, off = spread ? (BAYER4[(y & 3) * 4 + (x & 3)] / 16 - 0.47) * spread : 0;
+      const i = (y * w + x) * 4;
+      if (key >= 0 && (data[i] << 16 | data[i + 1] << 8 | data[i + 2]) === key) { idx[y * w + x] = keyIdx; o[i] = data[i]; o[i + 1] = data[i + 1]; o[i + 2] = data[i + 2]; o[i + 3] = 255; continue; }
+      const off = spread ? (BAYER4[(y & 3) * 4 + (x & 3)] / 16 - 0.47) * spread : 0;
       const c = near(clamp(Math.round(data[i] + off), 0, 255), clamp(Math.round(data[i + 1] + off), 0, 255), clamp(Math.round(data[i + 2] + off), 0, 255));
       const p = pal[c]; idx[y * w + x] = c; o[i] = p[0]; o[i + 1] = p[1]; o[i + 2] = p[2]; o[i + 3] = 255;
     }
