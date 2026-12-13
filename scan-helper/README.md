@@ -27,6 +27,15 @@ It needs no root rights.
 
 Remove it with `sh install.sh --uninstall`.
 
+## Faster start with a NAPS2 profile
+
+Without a profile, NAPS2 first searches all SANE drivers for the scanner, which takes about 10 seconds before every scan.
+
+If NAPS2 has a profile for the scanner, the helper uses it automatically (`naps2 console -p …`) and the scanner starts almost at once.
+Create such a profile once in the NAPS2 window under *Profiles* and choose the scanner there.
+The settings in RetroPaint's Acquire dialog (source, colors, resolution, size) take precedence; brightness, contrast and page alignment come from the profile.
+The profile file is only read, never changed.
+
 ## How it works
 
 1. *File > Acquire* opens `retropaint-scan://start?token=…`, where the token is a random key that RetroPaint keeps in the browser.

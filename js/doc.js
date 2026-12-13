@@ -30,6 +30,7 @@ class ImageDoc {
     let x = 0, y = 0, x1 = this.w, y1 = this.h;
     if (r) { x = Math.max(0, Math.floor(r.x)); y = Math.max(0, Math.floor(r.y)); x1 = Math.min(this.w, Math.ceil(r.x + r.w)); y1 = Math.min(this.h, Math.ceil(r.y + r.h)); }
     if (x1 > x && y1 > y) {
+      if (this._tx && t === this.img) this.snapRect(x, y, x1, y1);
       if (this.showTrans && t === this.img) {
         // Pixel in der transparenten Farbe durchsichtig zeichnen; die Ansicht legt das Schachbrett darunter
         const reg = new ImageData(cropBuf(t.data, this.w, x, y, x1 - x, y1 - y), x1 - x, y1 - y), d = reg.data, k = keyOf(this.trans);
@@ -42,6 +43,55 @@ class ImageDoc {
     this.redraw(); bus.emit('docpix', this);
   }
   redraw() { for (const v of this.views) v.redraw(); }
+
+  // ------------------------------------------------ Palettenbilder (2/16/256 Farben, Graustufen) enthalten nur Palettenfarben
+  // Liefert k → nächste Palettenfarbe (gepackt 0xRRGGBB) oder null bei Bildern ohne Palette. Wie in mapToPalette
+  // bekommt nur ein Pixel, das die transparente Farbe genau trifft, diesen Eintrag.
+  paletteColor() {
+    if (!isPaletted(this) || this.maskEdit) return null;
+    const pal = this.palette, key = keyOf(this.trans), c = this._pc;
+    if (c && c.pal === pal && c.key === key && c.depth === this.depth) return c.fn;
+    const exact = new Set(pal.map(p => p[0] << 16 | p[1] << 8 | p[2])), cache = new Map(), gray = this.depth === 'gray';
+    const fn = k => {
+      if (exact.has(k)) return k;
+      let v = cache.get(k); if (v !== undefined) return v;
+      const r = k >> 16 & 255, g = k >> 8 & 255, b = k & 255;
+      if (gray) { let l = Math.round(luma(r, g, b)); if ((l << 16 | l << 8 | l) === key) l += l < 255 ? 1 : -1; v = l << 16 | l << 8 | l; }
+      else {
+        let bd = Infinity; v = 0;
+        for (const p of pal) { const pk = p[0] << 16 | p[1] << 8 | p[2]; if (pk === key) continue; const dr = r - p[0], dg = g - p[1], db = b - p[2], d = dr * dr * 3 + dg * dg * 4 + db * db * 2; if (d < bd) { bd = d; v = pk; } }
+      }
+      if (cache.size > 500000) cache.clear();
+      cache.set(k, v); return v;
+    };
+    this._pc = { pal, key, depth: this.depth, fn };
+    return fn;
+  }
+  // Farbe [r,g,b] so, wie sie in diesem Bild ankommt
+  effColor(c) { const f = this.paletteColor(); if (!f) return c; const k = f(c[0] << 16 | c[1] << 8 | c[2]); return [k >> 16 & 255, k >> 8 & 255, k & 255]; }
+  // Kantenglättung gibt es nur bei Graustufen und 16 Mio. Farben (wie in PSP)
+  get noAA() { return !this.maskEdit && !!this.palette && [1, 4, 8].includes(this.depth); }
+  snapRect(x0, y0, x1, y1) {
+    const f = this.paletteColor(); if (!f) return 0;
+    const d = this.img.data, W = this.w; let n = 0, lk = -1, lv = -1;
+    for (let y = y0; y < y1; y++) for (let i = (y * W + x0) * 4, e = (y * W + x1) * 4; i < e; i += 4) {
+      const k = d[i] << 16 | d[i + 1] << 8 | d[i + 2], v = k === lk ? lv : f(k); lk = k; lv = v;
+      if (v !== k) { d[i] = v >> 16 & 255; d[i + 1] = v >> 8 & 255; d[i + 2] = v & 255; n++; }
+    }
+    return n;
+  }
+  // Bild für eine schwebende Auswahl: Palettenfarben, Deckkraft nur ganz oder gar nicht
+  snapImage(img) {
+    const f = this.paletteColor(); if (!f) return img;
+    const d = img.data, hard = this.noAA;
+    for (let i = 0; i < d.length; i += 4) {
+      if (hard) d[i + 3] = d[i + 3] >= 128 ? 255 : 0;
+      if (!d[i + 3]) continue;
+      const k = d[i] << 16 | d[i + 1] << 8 | d[i + 2], v = f(k);
+      if (v !== k) { d[i] = v >> 16 & 255; d[i + 1] = v >> 8 & 255; d[i + 2] = v & 255; }
+    }
+    return img;
+  }
   maskChanged() { this._ovl = null; this._weights = undefined; }
   setMaskEdit(on) { this.defloatTx(); this.maskEdit = !!on && !!this.mask; this.maskChanged(); this.refresh(); bus.emit('title', this); }
 
@@ -74,6 +124,10 @@ class ImageDoc {
     const tx = this._tx; if (!tx) return false; this._tx = null;
     const t = tx.buf === 'mask' ? this.mask : this.img;
     if (!t || t.data.length !== tx.before.length) return false;
+    if (tx.buf === 'img' && this.paletteColor()) {
+      const b0 = diffBounds(tx.before, t.data, this.w, this.h);
+      if (b0 && this.snapRect(b0.x, b0.y, b0.x + b0.w, b0.y + b0.h)) this.refresh(b0);
+    }
     const b = diffBounds(tx.before, t.data, this.w, this.h);
     if (!b && tx.sel === this._sel && tx.fl === this.floating) return false;
     const e = { kind: 'r', label: tx.label, buf: tx.buf, selB: tx.sel, selA: this._sel, flB: tx.fl, flA: this.floating, bytes: 512 };
@@ -150,7 +204,7 @@ class ImageDoc {
     this.floating = { img: fi, x: s.x, y: s.y };
     if (cutColor) this.refresh(s.clipRect(W, H) || undefined); else this.redraw();
   }
-  setFloating(img, x, y) { this.floating = { img, x, y }; this.sel = Selection.fromAlpha(img, x, y); this.redraw(); }
+  setFloating(img, x, y) { if (this.target === this.img) this.snapImage(img); this.floating = { img, x, y }; this.sel = Selection.fromAlpha(img, x, y); this.redraw(); }
   moveFloating(f0, s0, dx, dy) {
     this.floating = { img: f0.img, x: f0.x + dx, y: f0.y + dy, cv: f0.cv };
     this.sel = s0.translate(dx, dy); this.redraw();
@@ -207,6 +261,7 @@ class ImageDoc {
     this.img = ni; this.mask = nm; this.w = ni.width; this.h = ni.height;
     if (!keepSel || resized) this.sel = null;
     if (after) after(this);
+    this.snapRect(0, 0, this.w, this.h);
     this.maskChanged(); this.refresh(); if (resized) this.views.forEach(v => { v.layout(); if (!v.win.max) v.fitWindow(); });
     this.endFull(); bus.emit('title', this);
   }

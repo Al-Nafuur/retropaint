@@ -1,6 +1,6 @@
 'use strict';
 // ---------------------------------------------------------------- Anwendung
-const APP_VERSION = '1.2'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
+const APP_VERSION = '1.2.1'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
 const PREF_DEFAULTS = {
   undoLevels: 30, undoMB: 768, jpegQ: 90, askJpeg: true, recentCount: 4, tooltips: true, autoFit: false, precise: false, grid: true, confirmClose: true, autoProof: true,
   show: { toolbar: true, tools: true, colors: true, controls: true, histogram: false, status: true },
@@ -165,6 +165,7 @@ const app = {
   // Steuerpalette: angedockte Leiste, Beschriftung jeweils über dem Feld
   renderControls() {
     const bar = this.ctrlBar, id = this.toolId, o = this.opts[id], save = () => this.saveOpts();
+    this._ctrlNoAA = !!(this.doc && this.doc.noAA);
     bar.innerHTML = ''; this.zoomSel = null;
     const panel = h('div', { class: 'ctrlpanel' });
     const cap = l => T(l).replace(/:\s*$/, '');
@@ -183,7 +184,12 @@ const app = {
         if (s.show && !s.show(o)) continue;
         if (s.t === 'pattern') sel(s.k, s.l, [[0, '(aktuelles Bild)|(current image)'], ...this.docs().map(d => [d.id, d.name])]);
         else if (s.t === 'select') sel(s.k, s.l, s.o, () => { save(); if (dyn) this.renderControls(); });
-        else if (s.t === 'check') add('', fCheck(o, s.k, s.l, save));
+        else if (s.t === 'check') {
+          const f = fCheck(o, s.k, s.l, save);
+          // Glätten gibt es in Palettenbildern nicht (wie in PSP); die Einstellung selbst bleibt erhalten
+          if (s.k === 'aa' && this.doc && this.doc.noAA) { f.input.checked = false; f.input.disabled = true; f.classList.add('dis'); f.dataset.tip = T('Nur bei Graustufenbildern und 16 Millionen Farben|Only for greyscale and 16 million color images'); }
+          add('', f);
+        }
         else num(s.k, s.l, s.min, s.max);
       }
     }
@@ -251,6 +257,7 @@ const app = {
   },
   updateUI() {
     if (!this.tbBtns) return;
+    if (this.ctrlBar && this._ctrlNoAA !== !!(this.doc && this.doc.noAA) && TOOL_UI[this.toolId] && TOOL_UI[this.toolId].some(s => s.k === 'aa')) this.renderControls();
     for (const { b, cmd } of this.tbBtns) { const it = { cmd }; b.classList.toggle('dis', !this.itemEnabled(it)); b.classList.toggle('down', !!this.itemChecked(it)); }
     this.tbBtns.filter(x => x.cmd === 'install').forEach(x => { x.b.parentNode.hidden = !this.installPrompt; });
     this.menu.refreshBar(); this.updateTitle(); this.updateStatus(); this.colors.update(); this.syncZoomSel();
@@ -867,6 +874,28 @@ async function selfTest() {
     const nv = app.view; nv.win.close(true); app.removeView(nv);
     for (const r of app.recent.filter(r => r.name === 'selftest-recent.png')) await removeRecent(r.id);
     app.prefs.recentCount = prev; app.activateView(v); WM.activate(v.win);
+  });
+  await ok('palette images keep their palette', async () => {
+    const pk = c => c[0] << 16 | c[1] << 8 | c[2];
+    const onlyPal = (d, pal) => { const s = new Set(pal.map(pk)), p = d.img.data; for (let i = 0; i < p.length; i += 4) if (!s.has(p[i] << 16 | p[i + 1] << 8 | p[i + 2])) return false; return true; };
+    const bw = [[0, 0, 0], [255, 255, 255]], d1 = new ImageDoc(120, 90, { bg: [255, 255, 255], depth: 1, palette: bw }), v1 = app.addDoc(d1);
+    const st = id => { app.setTool(id); const t = app.tool; t.down(v1, ev, { x: 10, y: 10 }, 0); for (let i = 0; i < 20; i++) t.move(v1, ev, { x: 10 + i * 5, y: 10 + i * 3 }, 0); t.up(v1, ev, { x: 110, y: 70 }, 0); };
+    const fg0 = app.fg, bg0 = app.bg; app.setFG([255, 0, 0]); app.setBG([0, 200, 0]);
+    assert(sameColor(toolColor(0), [0, 0, 0]) && d1.noAA, 'tool color');
+    st('paintbrush'); assert(onlyPal(d1, bw), 'paintbrush'); st('airbrush'); assert(onlyPal(d1, bw), 'airbrush');
+    app.setTool('line'); Object.assign(app.opts.line, { type: 'normal', aa: true, width: 4 }); const lt = app.tool; lt.down(v1, ev, { x: 3, y: 80 }, 0); lt.move(v1, ev, { x: 115, y: 5 }, 0); lt.up(v1, ev, { x: 115, y: 5 }, 0);
+    assert(onlyPal(d1, bw), 'line');
+    const ti = renderTextImg({ ...app.opts.text, aa: true, size: 20, text: 'Ab' }, [200, 30, 30]); d1.begin('text'); d1.setFloating(ti, 5, 5);
+    assert([...ti.data].every((x, i) => i % 4 !== 3 || x === 0 || x === 255), 'text alpha'); d1.defloat(); d1.end(); assert(onlyPal(d1, bw), 'text');
+    const pic = new ImageData(30, 20); for (let i = 0; i < pic.data.length; i += 4) pic.data.set([i % 256, (i * 7) % 256, 90, 255], i);
+    await app.paste('sel', pic); assert(d1.floating && [...d1.floating.img.data].every((x, i) => i % 4 === 3 || x === 0 || x === 255), 'pasted'); app.run('defloat'); assert(onlyPal(d1, bw), 'paste');
+    await app.applyNow('fx', s => { const o = cloneImageData(s); for (let i = 0; i < o.data.length; i += 4) o.data[i] = o.data[i + 1] = o.data[i + 2] = (i >> 2) % 256; return o; }, 0);
+    assert(onlyPal(d1, bw), 'effect');
+    const d2 = new ImageDoc(60, 40, { bg: [255, 255, 255], depth: 'gray', palette: PAL_GRAY }), v2 = app.addDoc(d2);
+    app.setTool('paintbrush'); const pt = app.tool; pt.down(v2, ev, { x: 5, y: 5 }, 0); pt.move(v2, ev, { x: 50, y: 30 }, 0); pt.up(v2, ev, { x: 50, y: 30 }, 0);
+    const gp = d2.img.data; assert([...Array(gp.length / 4).keys()].every(i => gp[i * 4] === gp[i * 4 + 1] && gp[i * 4] === gp[i * 4 + 2]), 'gray') ; assert(gp.some((x, i) => i % 4 === 0 && x < 255), 'gray painted');
+    for (const vv of [v1, v2]) { vv.win.close(true); app.removeView(vv); }
+    app.setFG(fg0); app.setBG(bg0); app.activateView(v); WM.activate(v.win);
   });
   await ok('scan pages', async () => {
     const mk = f => { const im = new ImageData(8, 6); for (let i = 0; i < im.data.length; i += 4) im.data.set([...f(i >> 2), 255], i); return imageDataToBlob(im, 'image/png'); };

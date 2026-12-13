@@ -22,8 +22,8 @@ class ColorPalette {
     this.spec.addEventListener('pointerdown', e => { const c = pick(e); if (e.button === 2) app.setBG(c); else app.setFG(c); });
     this.spec.addEventListener('pointermove', e => this.showColor(pick(e)));
     this.spec.addEventListener('pointerleave', () => this.showColor(null));
-    this.fgEl.addEventListener('click', async () => { const c = await colorDialog(app.fg, T('Vordergrundfarbe|Foreground Color')); if (c) app.setFG(c); });
-    this.bgEl.addEventListener('click', async () => { const c = await colorDialog(app.bg, T('Hintergrundfarbe|Background Color')); if (c) app.setBG(c); });
+    this.fgEl.addEventListener('click', () => this.choose(true));
+    this.bgEl.addEventListener('click', () => this.choose(false));
     this.swap.addEventListener('click', () => app.swapColors());
     this.showColor(null); this.update();
   }
@@ -48,11 +48,35 @@ class ColorPalette {
     this.cur.classList.remove('none'); this.cur.style.background = cssColor(c);
     this.read.innerHTML = `R: ${c[0]}<br>G: ${c[1]}<br>B: ${c[2]}`;
   }
+  // Palettenbilder: Auswahl nur aus der Bildpalette, sonst der Farbdialog
+  async choose(fg) {
+    const d = app.doc, cur = fg ? app.fg : app.bg, title = fg ? T('Vordergrundfarbe|Foreground Color') : T('Hintergrundfarbe|Background Color');
+    const c = d && d.paletteColor() ? await paletteColorDialog(d.palette, d.effColor(cur), title) : await colorDialog(cur, title);
+    if (c) { if (fg) app.setFG(c); else app.setBG(c); }
+  }
   update() {
-    this.fgEl.style.background = cssColor(app.fg); this.bgEl.style.background = cssColor(app.bg);
-    const d = app.doc, pal = d && d.palette && d.depth !== 24 ? d.palette : null;
+    const d = app.doc, eff = c => d ? d.effColor(c) : c;
+    this.fgEl.style.background = cssColor(eff(app.fg)); this.bgEl.style.background = cssColor(eff(app.bg));
+    const pal = d && d.palette && d.depth !== 24 ? d.palette : null;
     if (pal !== this._pal) { this._pal = pal; this.drawSpectrum(pal); }
   }
+}
+
+function paletteColorDialog(pal, init, title) {
+  let sel = Math.max(0, pal.findIndex(c => sameColor(c, init))), ov = null;
+  const chip = h('span', { class: 'colorchip' }), info = h('span', {}), grid = h('div', { class: 'palpanel sunken', style: { height: 'auto', maxHeight: '330px' } });
+  const sync = () => {
+    grid.querySelectorAll('.palcell').forEach((c, i) => c.classList.toggle('sel', i === sel));
+    chip.style.background = cssColor(pal[sel]); info.textContent = `${T('Eintrag|Index')} ${sel}: R ${pal[sel][0]}, G ${pal[sel][1]}, B ${pal[sel][2]}`;
+  };
+  pal.forEach((c, i) => {
+    const cell = h('div', { class: 'palcell', style: { background: cssColor(c) }, 'data-tip': `${i}: R ${c[0]}, G ${c[1]}, B ${c[2]}` });
+    cell.addEventListener('click', () => { sel = i; sync(); }); cell.addEventListener('dblclick', () => ov && ov.closeDialog('ok')); grid.append(cell);
+  });
+  sync();
+  return dialog({ title, body: h('div', { class: 'vbox' }, grid, h('div', { class: 'hbox' }, chip, info)), init: o => { ov = o; },
+    help: T('Dieses Bild hat eine Palette. Gemalt wird nur mit deren Farben. Für beliebige Farben erhöhen Sie zuerst die Farbtiefe (Colors > Increase Color Depth).|This image has a palette, so you can only paint with its colors. For any color, first increase the color depth (Colors > Increase Color Depth).') })
+    .then(r => r === 'ok' ? pal[sel].slice() : null);
 }
 
 const BASIC_COLORS = ['#ff8080', '#ffff80', '#80ff80', '#00ff80', '#80ffff', '#0080ff', '#ff80c0', '#ff80ff', '#ff0000', '#ffff00', '#80ff00', '#00ff40', '#00ffff', '#0080c0', '#8080c0', '#ff00ff',

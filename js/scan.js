@@ -131,7 +131,7 @@ async function dlgScanSource(info, v) {
       if (!d) { status.textContent = T('Bitte wählen Sie einen Scanner aus.|Please select a scanner.'); return false; }
       w.device = d.id; w.deviceName = d.name;
     },
-    help: T('Wählen Sie, welches Programm scannt, und den Scanner. NAPS2 wird bevorzugt; scanimage (aus dem Paket sane-utils) dient als Ersatz. Die Suche dauert mit NAPS2 etwa 10 Sekunden.|Choose the program that scans and the scanner. NAPS2 is preferred; scanimage (from the sane-utils package) is the fallback. With NAPS2 the search takes about 10 seconds.') });
+    help: T('Wählen Sie, welches Programm scannt, und den Scanner. NAPS2 wird bevorzugt; scanimage (aus dem Paket sane-utils) dient als Ersatz. Die Suche dauert mit NAPS2 etwa 10 Sekunden.\n\nTipp: Gibt es in NAPS2 ein Profil für den Scanner, benutzt RetroPaint es automatisch, und der Scan beginnt sofort statt nach etwa 10 Sekunden. Ein Profil legen Sie einmalig in NAPS2 unter „Profile“ an. Die Einstellungen im Acquire-Dialog haben Vorrang; Helligkeit, Kontrast und Ausrichtung kommen aus dem Profil.|Choose the program that scans and the scanner. NAPS2 is preferred; scanimage (from the sane-utils package) is the fallback. With NAPS2 the search takes about 10 seconds.\n\nTip: if NAPS2 has a profile for the scanner, RetroPaint uses it automatically and the scan starts at once instead of after about 10 seconds. Create a profile once in NAPS2 under “Profiles”. The settings in the Acquire dialog take precedence; brightness, contrast and alignment come from the profile.') });
   if (r !== 'ok') return false;
   Object.assign(v, w); return true;
 }

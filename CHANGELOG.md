@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1 – 2026-12-13
+
+- **Faster scanning with NAPS2:** if NAPS2 has a profile for the scanner, the scan helper uses it automatically. The scanner then starts after about 1 second instead of about 10, because NAPS2 no longer searches all SANE drivers first. The settings in the Acquire dialog still take precedence.
+- Without a profile, the helper remembers the scanner's glass size between runs, so it no longer searches for the scanner a second time before the first scan.
+- Scan helper version 1.1 – update it with the same install command.
+- **Palette images keep their palette**, as in Paint Shop Pro: in images with 2, 16 or 256 colors, painting, lines, shapes, fills, text, pasted images and effects are converted to the nearest palette color. Before, a 2-color image could end up with any number of colors.
+  - Antialias is switched off for these images (greyed out in the control palette and the text dialog), so text and lines get hard edges.
+  - Clicking the foreground or background color swatch shows the image palette to choose from; the swatches show the color that actually ends up in the image.
+  - Greyscale images keep antialiasing; colors painted into them become grey.
+
 ## 1.2 – 2026-12-13
 
 - **Scanning** with *File > Acquire* and *File > Select Source*, through a small helper program for Linux ([scan-helper](scan-helper/README.md)).

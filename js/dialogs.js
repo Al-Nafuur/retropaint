@@ -497,20 +497,23 @@ async function textDialog(v, p, btn) {
   } }) : null;
   if (loadBtn && localFonts) loadBtn.disabled = true;
   else if (loadBtn) loadLocalFonts(false).then(ok => { if (ok) fontsLoaded(); }, () => {});
+  // Kantenglättung nur bei Graustufen und 16 Mio. Farben (wie in PSP)
+  const aaRow = fCheck(t, 'aa', '&Geglättet|&Antialias');
+  if (doc.noAA) { aaRow.input.checked = false; aaRow.input.disabled = true; aaRow.classList.add('dis'); aaRow.dataset.tip = T('Nur bei Graustufenbildern und 16 Millionen Farben|Only for greyscale and 16 million color images'); }
   const body = h('div', { class: 'vbox' },
     h('div', { class: 'hbox top' },
       fGroup('Schrift|Font', h('div', { class: 'hbox' }, fontF, loadBtn), fSelect(t, 'style', 'S&til:|S&tyle:', [['r', 'Normal|Regular'], ['i', 'Kursiv|Italic'], ['b', 'Fett|Bold'], ['bi', 'Fett kursiv|Bold Italic']], upd),
         fNum(t, 'size', '&Größe (Punkt):|&Size (points):', 4, 1000, { slider: false, onchange: upd })),
       fGroup('Effekte|Effects', fCheck(t, 'strike', '&Durchgestrichen|Stri&keout', upd), fCheck(t, 'underline', '&Unterstrichen|&Underline', upd))),
     h('div', { class: 'hbox top' }, fGroup('Ausrichtung|Alignment', fRadio(t, 'align', [['left', '&Links|&Left'], ['center', '&Zentriert|&Center'], ['right', '&Rechts|&Right']], null, { row: true })),
-      fGroup('Erstellen als|Create as', fCheck(t, 'aa', '&Geglättet|&Antialias'), fCheck(t, 'floating', 'Sch&webend|&Floating'))),
+      fGroup('Erstellen als|Create as', aaRow, fCheck(t, 'floating', 'Sch&webend|&Floating'))),
     fGroup('Text eingeben|Enter text here', ta), fGroup('Beispiel|Sample', sample));
   upd();
   if (await dialog({ title: T('Text hinzufügen|Add Text'), body, width: 600, focus: ta }) !== 'ok') return;
-  t.text = ta.value; Object.assign(o, { font: t.font, size: t.size, bold: t.bold, italic: t.italic, underline: t.underline, strike: t.strike, align: t.align, aa: t.aa, floating: t.floating, text: t.text });
+  t.text = ta.value; Object.assign(o, { font: t.font, size: t.size, bold: t.bold, italic: t.italic, underline: t.underline, strike: t.strike, align: t.align, aa: doc.noAA ? o.aa : t.aa, floating: t.floating, text: t.text });
   app.saveOpts();
   if (!t.text.trim()) return;
-  const img = renderTextImg(t, toolColor(btn));
+  const img = renderTextImg({ ...t, aa: t.aa && !doc.noAA }, toolColor(btn));
   doc.begin(T('Text|Text'));
   doc.setFloating(img, Math.round(p.x - img.width / 2), Math.round(p.y - img.height / 2));
   if (!t.floating) doc.defloat();
@@ -575,7 +578,8 @@ const HELP_TOPICS = [
     'Das Window-Menü ordnet Fenster überlappend oder nebeneinander an, öffnet ein weiteres Fenster desselben Bildes oder dupliziert das Bild.|The Window menu cascades or tiles windows, opens another window on the same image or duplicates the image.']],
   ['Mit Auswahlen arbeiten|Working with Selections', ['Mit Auswahl, Freihand und Zauberstab legen Sie fest, welcher Bildteil bearbeitet wird. Shift fügt hinzu, Ctrl entfernt.|Use the Selection, Freehand and Magic Wand tools to choose which part of the image is edited. Shift adds, Ctrl removes.',
     'Ziehen in einer Auswahl verschiebt den Inhalt; er schwebt dann über dem Bild, bis Sie Selections > Defloat wählen. Die alte Stelle erhält die Hintergrundfarbe.|Dragging inside a selection moves its contents; it floats above the image until you choose Selections > Defloat. The old area is filled with the background color.']],
-  ['Mit Farben arbeiten|Working with Colors', ['Klicken Sie in der Farbpalette mit links für die Vordergrund- und mit rechts für die Hintergrundfarbe. Ein Klick auf eines der beiden Farbfelder öffnet den Farbdialog. Der Pfeil tauscht beide Farben.|Click the color palette with the left button for the foreground color and with the right button for the background color. Click one of the two color boxes to open the color dialog. The arrow swaps both colors.']],
+  ['Mit Farben arbeiten|Working with Colors', ['Klicken Sie in der Farbpalette mit links für die Vordergrund- und mit rechts für die Hintergrundfarbe. Ein Klick auf eines der beiden Farbfelder öffnet den Farbdialog. Der Pfeil tauscht beide Farben.|Click the color palette with the left button for the foreground color and with the right button for the background color. Click one of the two color boxes to open the color dialog. The arrow swaps both colors.',
+    'Bilder mit 2, 16 oder 256 Farben enthalten nur Farben ihrer Palette – wie in Paint Shop Pro. Was Sie malen, zeichnen, einfügen oder per Effekt ändern, wird auf die nächste Palettenfarbe umgerechnet, und Glätten (Antialias) ist abgeschaltet. Ein Klick auf das Vorder- oder Hintergrundfarbfeld zeigt dann die Bildpalette zur Auswahl. Für beliebige Farben erhöhen Sie zuerst die Farbtiefe (Colors > Increase Color Depth).|Images with 2, 16 or 256 colors contain only the colors of their palette, as in Paint Shop Pro. Whatever you paint, draw, paste or change with an effect is converted to the nearest palette color, and antialias is switched off. Clicking the foreground or background color swatch then shows the image palette to choose from. For any color, first increase the color depth (Colors > Increase Color Depth).']],
   ['Grundlegende Bildbearbeitung|Basic Image Editing', ['Im Image-Menü spiegeln, drehen, beschneiden und skalieren Sie Bilder. Edit > Undo macht Schritte rückgängig.|Use the Image menu to flip, rotate, crop and resize images. Edit > Undo reverts steps.']],
   ['Malen und Zeichnen|Painting and Drawing', ['Pinsel, Airbrush, Radierer, Klonpinsel, Farbe ersetzen und Retuschieren verwenden die Pinseloptionen der Steuerpalette: Form, Größe, Deckfähigkeit, Härte, Dichte, Schritt und Papiertextur.|Paintbrush, Airbrush, Eraser, Clone Brush, Color Replacer and Retouch use the brush options of the control palette: shape, size, opacity, hardness, density, step and paper texture.',
     'Linie, Formen, Text und Füllen erzeugen Linien, Rechtecke, Ellipsen, Schrift und Farbflächen bzw. Verläufe.|Line, Shapes, Text and Flood Fill create lines, rectangles, ellipses, text and color fills or gradients.']],

@@ -22,9 +22,10 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.0'
+VERSION = '1.1'
 PORT = int(os.environ.get('RETROPAINT_SCAN_PORT', '47815'))
 IDLE_SECONDS = int(os.environ.get('RETROPAINT_SCAN_IDLE', '600'))
 # Web pages allowed to use the helper. "null" is RetroPaint started from a file (start.sh).
@@ -37,6 +38,9 @@ CACHE = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.
 SECRET_FILE = os.path.join(CACHE, 'secret')
 PID_FILE = os.path.join(CACHE, 'pid')
 LOG_FILE = os.path.join(CACHE, 'helper.log')
+DEVICE_CACHE = os.path.join(CACHE, 'devices.json')     # NAPS2 device name -> SANE device name
+NAPS2_PROFILES = [os.path.expanduser('~/.config/naps2/profiles.xml'),
+                  os.path.expanduser('~/.var/app/com.naps2.Naps2/config/naps2/profiles.xml')]
 
 PAGE_SIZES = {'a4': (210, 297), 'a5': (148, 210), 'letter': (215.9, 279.4), 'legal': (215.9, 355.6)}
 SOURCES = ('glass', 'feeder', 'duplex')
@@ -71,6 +75,26 @@ def naps2_cmd():
     return None
 
 
+def naps2_profiles():
+    """NAPS2 profiles that have a saved scanner. Scanning with such a profile starts at once,
+    without --noprofile NAPS2 first searches all SANE backends for the device (about 10 seconds)."""
+    out = []
+    for path in NAPS2_PROFILES:
+        try:
+            root = ET.parse(path).getroot()
+        except (OSError, ET.ParseError):
+            continue
+        for p in root.findall('ScanProfile'):
+            dev, name = p.find('Device'), p.findtext('DisplayName') or ''
+            if dev is None or not name:
+                continue
+            m = re.match(r'([\d.,]+)x([\d.,]+)\s*mm', p.findtext('Caps/Glass/ScanArea') or '')
+            glass = (float(m.group(1).replace(',', '.')), float(m.group(2).replace(',', '.'))) if m else None
+            out.append({'name': name, 'id': dev.findtext('ID') or '', 'device': dev.findtext('Name') or '',
+                        'driver': p.findtext('DriverName') or '', 'default': p.findtext('IsDefault') == 'true', 'glass': glass})
+    return sorted(out, key=lambda p: not p['default'])
+
+
 def tail(text, n=12):
     lines = [l for l in (text or '').strip().splitlines() if l.strip()]
     return '\n'.join(lines[-n:])
@@ -89,7 +113,11 @@ class Helper:
         self.naps2 = naps2_cmd()
         self.scanimage = ['scanimage'] if shutil.which('scanimage') else None
         self.options = {}                     # scanimage -A output per device
-        self.sane_ids = {}                    # NAPS2 device name -> SANE device name
+        try:
+            with open(DEVICE_CACHE, encoding='utf-8') as f:
+                self.sane_ids = json.load(f)  # NAPS2 device name -> SANE device name (kept between runs)
+        except (OSError, ValueError):
+            self.sane_ids = {}
 
     # ---------------------------------------------- running programs
     def run(self, cmd, timeout=None, stdout_file=None):
@@ -226,24 +254,30 @@ class Helper:
         return list(self.pages.keys())
 
     def scan_naps2(self, cmd, job, device, driver, source, mode, dpi, size):
+        prof = next((p for p in naps2_profiles() if p['driver'] == driver and device in (p['device'], p['id'])), None)
         if size == 'max':
-            dims = None
-            if driver == 'sane' and self.scanimage:
+            dims = prof['glass'] if prof else None
+            if not dims and driver == 'sane' and self.scanimage:
                 # NAPS2 shows the SANE model name; ask scanimage for the glass size of the matching device
                 try:
-                    if device not in self.sane_ids:
+                    sane_id = prof['id'] if prof else self.sane_ids.get(device)
+                    if not sane_id:
                         model = device.rsplit(' (', 1)[0]
-                        self.sane_ids[device] = next((d['id'] for d in self.devices('scanimage', '') if model in d['id']), None)
-                    if self.sane_ids[device]:
-                        dims = self.glass_size(self.sane_options(self.sane_ids[device]))
-                except ScanError:
+                        sane_id = self.sane_ids[device] = next((d['id'] for d in self.devices('scanimage', '') if model in d['id']), None)
+                        if sane_id:
+                            with open(DEVICE_CACHE, 'w', encoding='utf-8') as f:
+                                json.dump(self.sane_ids, f)
+                    if sane_id:
+                        dims = self.glass_size(self.sane_options(sane_id))
+                except (ScanError, OSError):
                     pass
             page = f'{dims[0]:g}x{dims[1]:g}mm' if dims else 'a4'
         else:
             page = size
-        args = cmd + ['--noprofile', '--driver', driver, '--device', device, '--source', source,
-                      '--dpi', str(dpi), '--bitdepth', mode, '--pagesize', page,
-                      '-o', os.path.join(job, 'page_$(nnnn).png'), '-f', '-v']
+        # with a matching NAPS2 profile the scanner starts at once; our settings override the profile's
+        target = ['-p', prof['name']] if prof else ['--noprofile', '--driver', driver, '--device', device]
+        args = cmd + target + ['--source', source, '--dpi', str(dpi), '--bitdepth', mode, '--pagesize', page,
+                               '-o', os.path.join(job, 'page_$(nnnn).png'), '-f', '-v']
         rc, out = self.run(args, timeout=1800)
         files = sorted(os.path.join(job, f) for f in os.listdir(job) if f.endswith('.png'))
         if rc != 0 and not files and not self.cancelled:

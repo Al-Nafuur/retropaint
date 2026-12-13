@@ -54,8 +54,9 @@ const TOOL_UI = {
 const BRUSH_TOOLS = ['paintbrush', 'clone', 'replacer', 'retouch', 'eraser', 'airbrush'];
 
 // ------------------------------------------------ Hilfsfunktionen
-const toolColor = btn => { const c = btn === 2 ? app.bg : app.fg; return app.doc && app.doc.maskEdit ? grayOf(c) : c.slice(); };
-const maskify = c => app.doc && app.doc.maskEdit ? grayOf(c) : c;
+// Mal- und Zeichenfarbe; in Palettenbildern die nächste Palettenfarbe
+const toolColor = btn => { const c = btn === 2 ? app.bg : app.fg, d = app.doc; return !d ? c.slice() : d.maskEdit ? grayOf(c) : d.effColor(c).slice(); };
+const maskify = c => { const d = app.doc; return !d ? c : d.maskEdit ? grayOf(c) : d.effColor(c); };
 const selMode = e => e.shiftKey ? 'add' : (e.ctrlKey || e.metaKey) ? 'sub' : 'replace';
 const insideSel = (doc, p) => !!doc.sel && doc.sel.at(p.x, p.y) >= 128;
 const inFloatBox = (doc, p) => { const f = doc.floating; return !!f && p.x >= f.x && p.y >= f.y && p.x < f.x + f.img.width && p.y < f.y + f.img.height; };
@@ -89,7 +90,7 @@ function drawCoverage(doc, label, drawFn, color, aa, bb, opacity = 1) {
   const d = doc.target.data, wts = doc.weights();
   for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) {
     let k = a[(y * w + x) * 4 + 3]; if (!k) continue;
-    if (!aa) { if (k < 128) continue; k = 255; }
+    if (!aa || doc.noAA) { if (k < 128) continue; k = 255; }
     const p = (y + y0) * W + x + x0; if (wts) k = k * wts[p] / 255; if (!k) continue;
     const i = p * 4, kk = k / 255 * opacity;
     d[i] += (color[0] - d[i]) * kk; d[i + 1] += (color[1] - d[i + 1]) * kk; d[i + 2] += (color[2] - d[i + 2]) * kk;
