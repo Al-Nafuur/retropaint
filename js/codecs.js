@@ -339,3 +339,92 @@ function encodeTIFF(img, o = {}) {
   dv.setUint32(ifdPos + 2 + tags.length * 12, 0, true);
   return new Blob([out], { type: 'image/tiff' });
 }
+
+// ------------------------------------------------ Auflösung (dpi) im Dateikopf
+const DPI_TYPES = ['png', 'jpg', 'bmp', 'pcx', 'tif'];
+const dpiOk = v => v >= 10 && v <= 20000 ? Math.round(v) : null;
+const bytesAre = (u8, p, s) => p + s.length <= u8.length && [...s].every((c, i) => u8[p + i] === c.charCodeAt(0));
+// Einträge der ersten IFD einer TIFF-Struktur ab base (auch in JPEG-Exif): tag -> { type, at = Position der Werte }
+function tiffIFD(u8, base) {
+  if (!bytesAre(u8, base, 'II*\0') && !bytesAre(u8, base, 'MM\0*')) return null;
+  const le = u8[base] === 0x49, dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), ifd = base + dv.getUint32(base + 4, le);
+  if (ifd + 2 > u8.length) return null;
+  const m = new Map(), n = dv.getUint16(ifd, le);
+  for (let i = 0; i < n; i++) {
+    const e = ifd + 2 + i * 12; if (e + 12 > u8.length) break;
+    const type = dv.getUint16(e + 2, le), size = ({ 1: 1, 2: 1, 3: 2, 4: 4, 5: 8 }[type] || 0) * dv.getUint32(e + 4, le);
+    m.set(dv.getUint16(e, le), { type, at: size > 4 ? base + dv.getUint32(e + 8, le) : e + 8 });
+  }
+  return { m, dv, le };
+}
+function tiffDpi(u8, base) {
+  const t = tiffIFD(u8, base); if (!t) return null;
+  const r = t.m.get(282), u = t.m.get(296); if (!r || r.type !== 5 || r.at + 8 > u8.length) return null;
+  const den = t.dv.getUint32(r.at + 4, t.le), v = den ? t.dv.getUint32(r.at, t.le) / den : 0, unit = u && u.type === 3 ? t.dv.getUint16(u.at, t.le) : 2;
+  return unit === 2 ? dpiOk(v) : unit === 3 ? dpiOk(v * 2.54) : null;
+}
+// Liefert die gespeicherte Auflösung in dpi oder null (PNG pHYs, JPEG JFIF/Exif, TIFF, BMP, PCX)
+function readDpi(u8) {
+  try {
+    const n = u8.length, dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    if (bytesAre(u8, 0, '\x89PNG')) {
+      for (let p = 8; p + 12 <= n;) {
+        const len = dv.getUint32(p);
+        if (bytesAre(u8, p + 4, 'pHYs') && p + 17 <= n) return u8[p + 16] === 1 ? dpiOk(dv.getUint32(p + 8) * 0.0254) : null;
+        if (bytesAre(u8, p + 4, 'IDAT')) break;
+        p += 12 + len;
+      }
+      return null;
+    }
+    if (u8[0] === 0xFF && u8[1] === 0xD8) {
+      let exif = null;
+      for (let p = 2; p + 4 <= n && u8[p] === 0xFF;) {
+        const mk = u8[p + 1], len = dv.getUint16(p + 2);
+        if (mk === 0xDA || mk === 0xD9) break;
+        if (mk === 0xE0 && bytesAre(u8, p + 4, 'JFIF\0') && p + 16 <= n) {
+          const unit = u8[p + 11], x = dv.getUint16(p + 12);
+          if (unit === 1) return dpiOk(x); if (unit === 2) return dpiOk(x * 2.54);
+        }
+        if (mk === 0xE1 && exif == null && bytesAre(u8, p + 4, 'Exif\0\0')) exif = tiffDpi(u8, p + 10);
+        p += 2 + len;
+      }
+      return exif;
+    }
+    if (bytesAre(u8, 0, 'II*\0') || bytesAre(u8, 0, 'MM\0*')) return tiffDpi(u8, 0);
+    if (n >= 46 && bytesAre(u8, 0, 'BM') && dv.getUint32(14, true) >= 40) return dpiOk(dv.getInt32(38, true) * 0.0254);
+    // PCX: manche Programme schreiben hier die Bildschirmgröße (640 × 480) – nur gleiche Werte gelten als dpi
+    if (n >= 128 && u8[0] === 10 && u8[2] === 1 && dv.getUint16(12, true) === dv.getUint16(14, true)) return dpiOk(dv.getUint16(12, true));
+  } catch (e) {}
+  return null;
+}
+// Schreibt die Auflösung in eine fertig kodierte Datei
+async function patchDpi(blob, ext, dpi) {
+  if (!dpi || !DPI_TYPES.includes(ext)) return blob;
+  const u8 = new Uint8Array(await blob.arrayBuffer()), dv = new DataView(u8.buffer), d = Math.min(65535, Math.round(dpi)), ppm = Math.round(dpi / 0.0254), type = blob.type;
+  if (ext === 'png') {
+    if (!bytesAre(u8, 0, '\x89PNG') || !bytesAre(u8, 12, 'IHDR')) return blob;
+    for (let p = 8; p + 12 <= u8.length;) {
+      const len = dv.getUint32(p);
+      if (bytesAre(u8, p + 4, 'pHYs') && len === 9) { dv.setUint32(p + 8, ppm); dv.setUint32(p + 12, ppm); u8[p + 16] = 1; dv.setUint32(p + 17, crc32(u8, p + 4, p + 17)); return new Blob([u8], { type }); }
+      if (bytesAre(u8, p + 4, 'IDAT')) break;
+      p += 12 + len;
+    }
+    const c = new Uint8Array(21), cv = new DataView(c.buffer);
+    cv.setUint32(0, 9); c.set([0x70, 0x48, 0x59, 0x73], 4); cv.setUint32(8, ppm); cv.setUint32(12, ppm); c[16] = 1; cv.setUint32(17, crc32(c, 4, 17));
+    return new Blob([u8.subarray(0, 33), c, u8.subarray(33)], { type });
+  }
+  if (ext === 'jpg') {
+    if (u8[0] !== 0xFF || u8[1] !== 0xD8) return blob;
+    if (u8[2] === 0xFF && u8[3] === 0xE0 && bytesAre(u8, 6, 'JFIF\0')) { u8[13] = 1; dv.setUint16(14, d); dv.setUint16(16, d); return new Blob([u8], { type }); }
+    const app0 = new Uint8Array([0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1, 1, 1, d >> 8, d & 255, d >> 8, d & 255, 0, 0]);
+    return new Blob([u8.subarray(0, 2), app0, u8.subarray(2)], { type });
+  }
+  if (ext === 'bmp' && bytesAre(u8, 0, 'BM')) { dv.setInt32(38, ppm, true); dv.setInt32(42, ppm, true); }
+  else if (ext === 'pcx' && u8[0] === 10) { dv.setUint16(12, d, true); dv.setUint16(14, d, true); }
+  else if (ext === 'tif') {
+    const t = tiffIFD(u8, 0); if (!t) return blob;
+    for (const tag of [282, 283]) { const r = t.m.get(tag); if (r && r.type === 5) { dv.setUint32(r.at, d, t.le); dv.setUint32(r.at + 4, 1, t.le); } }
+    const u = t.m.get(296); if (u && u.type === 3) dv.setUint16(u.at, 2, t.le);
+  } else return blob;
+  return new Blob([u8], { type });
+}

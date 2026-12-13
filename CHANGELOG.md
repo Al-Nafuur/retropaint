@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3 – 2026-12-13
+
+- **Page Setup** (*File > Page Setup*), as in Paint Shop Pro: paper size (A3, A4, A5, B5, Letter, Legal) and orientation, margins, *Center on page*, scale in percent or width and height, and *Fit to page*. Options for greyscale, negative and printing the image name below the image. A preview shows where the image lands on the sheet; units are centimeters or inches.
+- *File > Print* places the image exactly as set up. If the image is larger than the printable area, RetroPaint asks whether to fit it to the page. Before, every image was only shrunk to fit the page.
+- **Image resolution (dpi)** is read from PNG, JPEG, TIFF, BMP and PCX files, set by scans and saved again with PNG, JPEG, BMP, PCX and TIFF. At 100 %, a page scanned at 300 dpi prints at its original size. Images without a resolution print at 72 dpi. *Image > Image Information* shows the resolution.
+- New help topic *Printing*.
+
 ## 1.2.2 – 2026-12-13
 
 - **Zooming resizes the image window**, as in Paint Shop Pro 4.12: the right and bottom edges follow the image size, at most up to the right and bottom edge of the workspace; the top left corner stays put. This was already available as *File > Preferences > Fit window to image when zooming*, but switched off. It is now on by default, also for existing settings; you can still switch it off there.

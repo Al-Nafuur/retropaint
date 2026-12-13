@@ -52,14 +52,15 @@ async function readImageFile(file) {
   const raw = await blobToImageData(file, file.name, true), { img, key, semi } = importAlpha(raw), ext = extOf(file.name);
   let palette = null, depth = 24;
   if (PAL_EXT.includes(ext)) { const pal = exactPalette(img.data, 256); if (pal) { palette = pal; depth = pal.length <= 2 ? 1 : pal.length <= 16 ? 4 : 8; } }
-  return { img, palette, depth, trans: key, semi };
+  const head = new Uint8Array(await (ext === 'tif' || ext === 'tiff' ? file : file.slice(0, 1 << 20)).arrayBuffer());
+  return { img, palette, depth, trans: key, semi, dpi: readDpi(head) };
 }
 async function openFile(file, handle) {
   try {
     document.body.classList.add('busy'); await sleep(0);
     let r; try { r = await readImageFile(file); } finally { document.body.classList.remove('busy'); }
     const doc = new ImageDoc(r.img.width, r.img.height, { img: r.img, name: file.name, handle, fileName: file.name, fileType: extOf(file.name), fileSize: file.size, fileDate: file.lastModified,
-      palette: r.palette, depth: r.depth, trans: r.trans });
+      palette: r.palette, depth: r.depth, trans: r.trans, dpi: r.dpi });
     app.addDoc(doc);
     if (r.semi) app.hint(T('Halbtransparente Pixel wurden umgewandelt: unter 50 % Deckkraft transparent, sonst auf Weiß verrechnet.|Semi-transparent pixels were converted: below 50% opacity they are transparent, otherwise blended onto white.'));
     await addRecent(file, handle);
@@ -69,7 +70,8 @@ async function openFile(file, handle) {
   }
 }
 // opt.flatten: Farbe für transparente Pixel in Formaten ohne Transparenz (null = transparente Farbe selbst speichern)
-async function encodeDoc(doc, ext, q, opt = {}) {
+async function encodeDoc(doc, ext, q, opt = {}) { return patchDpi(await encodeDocData(doc, ext, q, opt), normExt(ext), doc.dpi); }
+async function encodeDocData(doc, ext, q, opt) {
   let img = doc.composite(); const tr = doc.trans, w = img.width, hh = img.height;
   ext = normExt(ext);
   if (tr && opt.flatten && !TRANS_TYPES.includes(ext)) img = replaceColor(img, tr, opt.flatten);
@@ -238,7 +240,7 @@ async function batchConvert() {
     for (const f of files) {
       try {
         app.hint(T('Konvertiere |Converting ') + f.name + ' ...');
-        const r = await readImageFile(f), fake = { composite: () => r.img, palette: r.palette, depth: r.depth, trans: r.trans };
+        const r = await readImageFile(f), fake = { composite: () => r.img, palette: r.palette, depth: r.depth, trans: r.trans, dpi: r.dpi };
         const blob = await encodeDoc(fake, v.fmt, v.q, { flatten: [255, 255, 255] }), name = baseName(f.name) + '.' + v.fmt;
         if (dir) await writeHandle(await dir.getFileHandle(name, { create: true }), blob); else { downloadBlob(blob, name); await sleep(250); }
         ok++;
@@ -249,13 +251,135 @@ async function batchConvert() {
   msgbox(T(`${ok} von ${files.length} Dateien konvertiert.|${ok} of ${files.length} files converted.`) + (errs.length ? '\n\n' + errs.join('\n') : ''), { icon: errs.length ? 'warn' : 'info' });
 }
 
-// ------------------------------------------------ Drucken
-async function printDoc(doc) {
-  const pa = document.getElementById('printarea'); pa.innerHTML = '';
-  const img = doc.trans ? keyToAlpha(doc.composite(), doc.trans) : doc.composite(); // Transparentes bleibt Papierweiß
-  const im = h('img', { src: canvasFromImageData(img).toDataURL('image/png'), alt: '' }); pa.append(im);
+// ------------------------------------------------ Seite einrichten und Drucken
+const PRINT_DPI = 72;    // Bilder ohne gespeicherte Auflösung: 100 % = 72 dpi
+const PNAME_MM = 6;      // Platz für den Bildnamen unter dem Bild
+const PAPER_SIZES = { a3: ['A3 (297 × 420 mm)', 297, 420], a4: ['A4 (210 × 297 mm)', 210, 297], a5: ['A5 (148 × 210 mm)', 148, 210], b5: ['B5 (176 × 250 mm)', 176, 250],
+  letter: ['Letter (8.5 × 11 in)', 215.9, 279.4], legal: ['Legal (8.5 × 14 in)', 215.9, 355.6] };
+const US_LOCALE = /^en-(US|CA)\b/i.test(navigator.language || '');
+const PAGE_DEFAULTS = { paper: US_LOCALE ? 'letter' : 'a4', orient: 'portrait', units: US_LOCALE ? 'in' : 'cm', ml: 10, mt: 10, mr: 10, mb: 10,
+  center: true, scale: 100, fit: false, output: 'color', negative: false, name: false };   // Ränder in mm
+function pageSettings() { return { ...PAGE_DEFAULTS, ...(app.prefs.page || {}) }; }
+// Lage des Bildes auf dem Blatt in mm; über = größer als der Druckbereich
+function printLayout(doc, s) {
+  let [, pw, ph] = PAPER_SIZES[s.paper] || PAPER_SIZES.a4; if (s.orient === 'landscape') [pw, ph] = [ph, pw];
+  const ax = Math.min(s.ml, pw - 1), ay = Math.min(s.mt, ph - 1), aw = Math.max(1, pw - ax - s.mr), ah = Math.max(1, ph - ay - s.mb);
+  const bh = Math.max(1, ah - (s.name ? PNAME_MM : 0)), res = doc.dpi || PRINT_DPI, nw = doc.w / res * 25.4, nh = doc.h / res * 25.4;
+  const k = s.fit ? Math.min(aw / nw, bh / nh) : s.scale / 100, w = nw * k, hh = nh * k;
+  const x = s.center ? ax + (aw - w) / 2 : ax, y = s.center ? ay + (bh - hh) / 2 : ay;
+  return { pw, ph, ax, ay, aw, ah, x, y, w, h: hh, nw, nh, scale: k * 100, dpi: res / k, over: w > aw + 0.05 || hh > bh + 0.05 };
+}
+function printImage(doc, s) {
+  const src = doc.composite(), gray = s.output === 'gray';
+  const img = doc.trans ? keyToAlpha(src, doc.trans) : gray || s.negative ? cloneImageData(src) : src;   // Transparentes bleibt Papierweiß
+  if (gray || s.negative) {
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      let r = d[i], g = d[i + 1], b = d[i + 2];
+      if (gray) r = g = b = Math.round(luma(r, g, b));
+      if (s.negative) { r = 255 - r; g = 255 - g; b = 255 - b; }
+      d[i] = r; d[i + 1] = g; d[i + 2] = b;
+    }
+  }
+  return img;
+}
+function setPrintPage(css) {
+  let st = document.getElementById('printpage');
+  if (!st) { st = document.createElement('style'); st.id = 'printpage'; document.head.append(st); }
+  st.textContent = css;
+}
+async function printDoc(doc, s = pageSettings()) {
+  let L = printLayout(doc, s);
+  if (L.over && !s.fit) {
+    const r = await msgbox(T('Das Bild ist größer als der Druckbereich der Seite. Soll es an die Seite angepasst werden?\n\nMit „Nein“ wird es in der eingestellten Größe gedruckt und an den Rändern abgeschnitten. Größe und Ränder stellen Sie unter File > Page Setup ein.|The image is larger than the printable area of the page. Do you want to fit it to the page?\n\n“No” prints it at the set size and cuts it off at the margins. Set size and margins with File > Page Setup.'),
+      { icon: 'question', buttons: ['yes', 'no', 'cancel'], title: T('Drucken|Print') });
+    if (r === 'cancel') return;
+    if (r === 'yes') L = printLayout(doc, { ...s, fit: true });
+  }
+  const mm = v => v.toFixed(2) + 'mm', pa = document.getElementById('printarea'); pa.innerHTML = '';
+  const im = h('img', { src: canvasFromImageData(printImage(doc, s)).toDataURL('image/png'), alt: '', style: { left: mm(L.x - L.ax), top: mm(L.y - L.ay), width: mm(L.w), height: mm(L.h) } });
+  if (L.dpi < 150 || doc.depth === 1) im.style.imageRendering = 'pixelated';   // grobe Pixel scharf drucken statt verwaschen
+  const area = h('div', { class: 'parea', style: { left: mm(L.ax), top: mm(L.ay), width: mm(L.aw), height: mm(L.ah) } }, im);
+  if (s.name) area.append(h('div', { class: 'pname', style: { left: mm(L.x - L.ax + L.w / 2), top: mm(L.y - L.ay + L.h + 1.5) } }, doc.name));
+  pa.append(h('div', { class: 'ppage', style: { width: mm(L.pw), height: mm(L.ph - 1) } }, area));
+  setPrintPage(`@page { size: ${mm(L.pw)} ${mm(L.ph)}; margin: 0; }`);
   try { await im.decode(); } catch (e) {}
   window.print();
+}
+async function dlgPageSetup() {
+  const doc = app.doc; if (!doc) return;
+  const s = pageSettings(), u = {}, F = {};
+  const unitMM = () => s.units === 'in' ? 25.4 : 10, toU = mm => Math.round(mm / unitMM() * 100) / 100;
+  let L = printLayout(doc, s), lock = false, ov = null;
+  const on = k => v => {
+    if (lock) return;
+    if (k[0] === 'm') s[k] = v * unitMM();
+    else if (k === 'scale') s.scale = v;
+    else s.scale = v * unitMM() / (k === 'w' ? L.nw : L.nh) * 100;
+    refresh(k);
+  };
+  const num = (k, label, min, max, step, suffix) => (F[k] = fNum(u, k, label, min, max, { step, width: 50, suffix, onchange: on(k) }));
+  const dis = (row, off) => { row.classList.toggle('dis', off); row.querySelectorAll('input, button').forEach(e => { e.disabled = off; }); };
+  // Vorschau: verkleinertes Bild einmal vorbereiten
+  const src = doc.trans ? keyToAlpha(doc.composite(), doc.trans) : doc.composite(), tk = Math.min(1, 400 / Math.max(doc.w, doc.h));
+  const thumb = newCanvas(Math.max(1, Math.round(doc.w * tk)), Math.max(1, Math.round(doc.h * tk)));
+  thumb.getContext('2d').drawImage(canvasFromImageData(src), 0, 0, thumb.width, thumb.height);
+  const cv = h('canvas', { class: 'pgprev sunken', width: 150, height: 196 }), info = h('div', { class: 'small pginfo' });
+  const draw = () => {
+    const g = cv.getContext('2d'), W = cv.width, H = cv.height, k = Math.min((W - 18) / L.pw, (H - 18) / L.ph);
+    const pw = Math.round(L.pw * k), ph = Math.round(L.ph * k), ox = Math.round((W - pw) / 2) - 1, oy = Math.round((H - ph) / 2) - 1;
+    g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#000'; g.fillRect(ox + 3, oy + 3, pw, ph);
+    g.fillStyle = '#fff'; g.fillRect(ox, oy, pw, ph);
+    g.save(); g.beginPath(); g.rect(ox + L.ax * k, oy + L.ay * k, L.aw * k, L.ah * k); g.clip();
+    g.filter = [s.output === 'gray' ? 'grayscale(1)' : '', s.negative ? 'invert(1)' : ''].join(' ').trim() || 'none';
+    g.drawImage(thumb, ox + L.x * k, oy + L.y * k, L.w * k, L.h * k); g.filter = 'none';
+    if (s.name) { g.fillStyle = '#000'; const cx = ox + (L.x + L.w / 2) * k, cy = oy + (L.y + L.h + 2) * k; g.fillRect(Math.round(cx - 10), Math.round(cy), 20, 2); }
+    g.restore();
+    g.setLineDash([2, 2]); g.strokeStyle = '#a0a0a0'; g.strokeRect(Math.round(ox + L.ax * k) + .5, Math.round(oy + L.ay * k) + .5, Math.round(L.aw * k) - 1, Math.round(L.ah * k) - 1); g.setLineDash([]);
+    g.strokeStyle = '#000'; g.strokeRect(ox + .5, oy + .5, pw - 1, ph - 1);
+  };
+  const refresh = except => {
+    L = printLayout(doc, s); lock = true;
+    for (const k of ['ml', 'mt', 'mr', 'mb']) if (k !== except) F[k].setValue(toU(s[k]));
+    if (except !== 'scale') F.scale.setValue(Math.round(L.scale));
+    if (except !== 'w') F.w.setValue(toU(L.w));
+    if (except !== 'hh') F.hh.setValue(toU(L.h));
+    lock = false;
+    for (const k of ['scale', 'w', 'hh']) dis(F[k], s.fit);
+    for (const k of ['ml', 'mt', 'mr', 'mb', 'w', 'hh']) F[k].querySelector('.suffix').textContent = s.units === 'in' ? 'in' : 'cm';
+    info.replaceChildren(
+      h('div', {}, doc.dpi ? T(`Bild: ${doc.w} × ${doc.h} Pixel, ${doc.dpi} dpi|Image: ${doc.w} × ${doc.h} pixels, ${doc.dpi} dpi`)
+        : T(`Bild: ${doc.w} × ${doc.h} Pixel, ohne Auflösung (100 % = ${PRINT_DPI} dpi)|Image: ${doc.w} × ${doc.h} pixels, no resolution (100% = ${PRINT_DPI} dpi)`)),
+      L.over ? h('div', { class: 'pgwarn' }, T('Das Bild ist größer als der Druckbereich.|The image is larger than the printable area.')) : h('div', {}, ' '));
+    draw();
+  };
+  const body = h('div', { class: 'hbox top pagesetup' },
+    fCol(
+      fGroup('Papier|Paper', fSelect(s, 'paper', '&Format:|Paper si&ze:', Object.entries(PAPER_SIZES).map(([k, p]) => [k, p[0]]), () => refresh()),
+        fRadio(s, 'orient', [['portrait', '&Hochformat|P&ortrait'], ['landscape', '&Querformat|&Landscape']], () => refresh(), { row: true })),
+      fGroup('Ränder|Margins', h('div', { class: 'pggrid' },
+        num('ml', '&Links:|&Left:', 0, 100, 0.1, 'cm'), num('mr', '&Rechts:|&Right:', 0, 100, 0.1, 'cm'),
+        num('mt', '&Oben:|&Top:', 0, 100, 0.1, 'cm'), num('mb', '&Unten:|&Bottom:', 0, 100, 0.1, 'cm')),
+        fCheck(s, 'center', '&Auf der Seite zentrieren|&Center on page', () => refresh())),
+      fGroup('Größe|Size', h('div', { class: 'pggrid' },
+        num('scale', '&Skalierung:|&Scale:', 1, 10000, 1, '%'), h('span'),
+        num('w', '&Breite:|&Width:', 0.01, 1000, 0.1, 'cm'), num('hh', '&Höhe:|&Height:', 0.01, 1000, 0.1, 'cm')),
+        fCheck(s, 'fit', 'An Seite an&passen|&Fit to page', on => { if (!on) s.scale = Math.max(1, Math.floor(L.scale)); refresh(); }))),
+    fCol(
+      fGroup('Vorschau|Preview', cv),
+      fGroup('Optionen|Options', fRadio(s, 'output', [['color', 'Fa&rbe|Colo&r'], ['gray', '&Graustufen|&Greyscale']], () => refresh(), { row: true }),
+        fCheck(s, 'negative', '&Negativ|&Negative', () => refresh()), fCheck(s, 'name', 'Bild&name drucken|Print image &name', () => refresh()),
+        fSelect(s, 'units', '&Einheit:|&Units:', [['cm', 'Zentimeter|Centimeters'], ['in', 'Zoll|Inches']], () => refresh())),
+      info));
+  refresh();
+  const r = await dialog({ title: T('Seite einrichten|Page Setup'), body,
+    buttons: [{ id: 'ok', label: 'OK' }, { id: 'cancel', label: T('Abbrechen|Cancel') }, { id: 'print', label: T('&Drucken...|&Print...'), fn: () => ov.closeDialog('print') }],
+    init: o => { ov = o; },
+    help: T('Legt fest, wie das Bild auf das Papier kommt. 100 % druckt das Bild in der Größe, die seine Auflösung vorgibt (gescannte Bilder also in Originalgröße); Bilder ohne gespeicherte Auflösung rechnen mit 72 dpi. „An Seite anpassen“ vergrößert oder verkleinert das Bild auf den Bereich innerhalb der Ränder. Wählen Sie im Druckdialog des Browsers dasselbe Papierformat und lassen Sie Skalierung und Ränder dort auf „Standard“.|Sets how the image is placed on the paper. 100% prints the image at the size its resolution gives (so scanned images print at their original size); images without a stored resolution use 72 dpi. “Fit to page” enlarges or reduces the image to the area inside the margins. In the browser’s print dialog, choose the same paper size and leave scale and margins at “Default”.') });
+  if (r !== 'ok' && r !== 'print') return;
+  app.prefs.page = Object.fromEntries(Object.keys(PAGE_DEFAULTS).map(k => [k, s[k]])); app.savePrefs();
+  if (r === 'print') printDoc(doc);
 }
 
 // ------------------------------------------------ Bildschirmaufnahme

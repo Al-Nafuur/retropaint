@@ -1,5 +1,5 @@
 // Service Worker: Netz zuerst, bei fehlender Verbindung aus dem Cache (Offline-Betrieb)
-const CACHE = 'retropaint-v12';
+const CACHE = 'retropaint-v13';
 const FILES = ['./', './index.html', './manifest.webmanifest', './css/app.css', './icons/icon-32.png', './icons/icon-64.png', './icons/icon-192.png', './icons/icon-512.png',
   './icons/icon-maskable-192.png', './icons/icon-maskable-512.png',
   ...['i18n', 'util', 'codecs', 'selection', 'doc', 'brush', 'filters', 'icons', 'ui', 'view', 'colorpal', 'tools', 'scan', 'dialogs', 'fileio', 'app'].map(n => `./js/${n}.js`)];

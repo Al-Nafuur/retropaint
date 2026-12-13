@@ -43,7 +43,7 @@ In Firefox wird beim Speichern eine Datei in den Download-Ordner gelegt (Firefox
   Ausgleichen/Strecken, Negativ, Posterisieren, Solarisieren, Farbtiefe verringern (2/16/256/32K/64K/X Farben, mit Rasterung), Palette bearbeiten/laden/speichern (JASC-PAL),
   Palettentransparenz (eine transparente Farbe, als Schachbrett angezeigt)
 - **Dateien:** öffnen PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX, ICO, SVG – speichern PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX;
-  Transparenz bleibt bei GIF, PNG, TIFF und WebP erhalten; Liste zuletzt geöffneter Dateien; Durchsuchen (Miniaturen), Stapelkonvertierung, Drucken
+  Transparenz bleibt bei GIF, PNG, TIFF und WebP erhalten; Liste zuletzt geöffneter Dateien; Durchsuchen (Miniaturen), Stapelkonvertierung; Drucken mit Seite einrichten (Papierformat, Ränder, Zentrieren, Skalierung oder an Seite anpassen)
 - **Scannen (Linux):** File > Acquire und File > Select Source scannen mit NAPS2 oder ersatzweise scanimage (SANE) – Flachbett, Einzug und Duplex; jede Seite öffnet sich in einem eigenen Fenster. Dafür braucht es den kleinen [Scan-Helfer](scan-helper/README.md), siehe unten.
 - **Sonstiges:** Bildschirmaufnahme, mehrstufiges Rückgängig/Wiederherstellen, Wiederholen, Vorschau (Proof) in allen Effekt-Dialogen,
   Histogramm, mehrere Bildfenster (überlappend/nebeneinander), deutsch/englisch umschaltbar

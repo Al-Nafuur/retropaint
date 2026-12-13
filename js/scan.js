@@ -143,12 +143,12 @@ async function dlgSelectSource() {
 }
 
 // Gescannte Seite als neues Bild: Graustufen- und Schwarzweiß-Scans bekommen die passende Farbtiefe
-async function scanDoc(blob, mode) {
+async function scanDoc(blob, mode, dpi) {
   const img = await blobToImageData(blob, 'scan.png');
   let depth = 24, palette = null;
   if (mode === 'bw') { const p = exactPalette(img.data, 2); if (p && p.every(c => (c[0] === 0 || c[0] === 255) && c[1] === c[0] && c[2] === c[0])) { depth = 1; palette = [[0, 0, 0], [255, 255, 255]]; } }
   else if (mode === 'gray' && isGrayImage(img)) { depth = 'gray'; palette = PAL_GRAY; }
-  const doc = new ImageDoc(img.width, img.height, { img, name: T('Scan|Scan') + (++scanSeq), depth, palette });
+  const doc = new ImageDoc(img.width, img.height, { img, name: T('Scan|Scan') + (++scanSeq), depth, palette, dpi });
   doc.dirty = true;
   return doc;
 }
@@ -183,7 +183,7 @@ async function dlgAcquire() {
       const docs = [];
       for (const [i, id] of r.pages.entries()) {
         status.textContent = T(`Übertrage Seite ${i + 1} von ${r.pages.length} …|Transferring page ${i + 1} of ${r.pages.length} …`);
-        docs.push(await scanDoc(await scanFetch('page', { id }, { blob: true }), v.mode));
+        docs.push(await scanDoc(await scanFetch('page', { id }, { blob: true }), v.mode, v.dpi));
       }
       setBusy(false); ov.closeDialog('done');
       for (const d of docs) app.addDoc(d);

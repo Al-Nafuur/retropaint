@@ -42,7 +42,7 @@ In Firefox, saving puts a file into the Downloads folder (Firefox cannot overwri
   equalize/stretch, negative, posterize, solarize, decrease color depth (2/16/256/32K/64K/X colors, with dithering), edit/load/save palette (JASC-PAL),
   palette transparency (one transparent color, shown as a checkerboard)
 - **Files:** open PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX, ICO, SVG; save PNG, JPEG, GIF, BMP, WebP, TIFF, TGA, PCX;
-  transparency is kept for GIF, PNG, TIFF and WebP; recent files list; browse (thumbnails), batch conversion, print
+  transparency is kept for GIF, PNG, TIFF and WebP; recent files list; browse (thumbnails), batch conversion; print with page setup (paper size, margins, centering, scale or fit to page)
 - **Scanning (Linux):** File > Acquire and File > Select Source scan with NAPS2 or, as a fallback, scanimage (SANE) – flatbed, document feeder and duplex; every page opens in its own window. Needs the small [scan helper](scan-helper/README.md), see below.
 - **Other:** screen capture, multi-level undo/redo, repeat last command, preview (proof) in all effect dialogs,
   histogram, multiple image windows (cascade/tile), English/German switchable

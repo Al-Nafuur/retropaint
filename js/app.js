@@ -1,10 +1,10 @@
 'use strict';
 // ---------------------------------------------------------------- Anwendung
-const APP_VERSION = '1.2.2'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
+const APP_VERSION = '1.3'; // Versionsnummer (About-Dialog); Änderungen stehen in CHANGELOG.md
 const PREF_DEFAULTS = {
   undoLevels: 30, undoMB: 768, jpegQ: 90, askJpeg: true, recentCount: 4, tooltips: true, autoFit: true, precise: false, grid: true, confirmClose: true, autoProof: true,
   show: { toolbar: true, tools: true, colors: true, controls: true, histogram: false, status: true },
-  capture: { kind: 'screen', delay: 0, cursor: false, minimize: false }, newImg: null, rotate: null, scan: null,
+  capture: { kind: 'screen', delay: 0, cursor: false, minimize: false }, newImg: null, rotate: null, scan: null, page: null,
   dock: { rows: [['toolbar', 'tools', 'controls']], float: {} },
 };
 const D = () => app.doc;
@@ -471,7 +471,7 @@ const app = {
   },
   duplicate() {
     const d = this.doc, img = d.composite();
-    const n = new ImageDoc(d.w, d.h, { img, depth: d.depth, palette: d.palette && d.palette.map(c => c.slice()), trans: d.trans, transView: d.transView, name: T('Kopie von |Copy of ') + d.name });
+    const n = new ImageDoc(d.w, d.h, { img, depth: d.depth, palette: d.palette && d.palette.map(c => c.slice()), trans: d.trans, transView: d.transView, dpi: d.dpi, name: T('Kopie von |Copy of ') + d.name });
     if (d.mask) n.mask = cloneImageData(d.mask);
     this.addDoc(n);
   },
@@ -590,7 +590,7 @@ const CMD = {
   new: { run: () => dlgNew(), nodoc: true }, open: { run: () => openFiles(), nodoc: true }, browse: { run: () => browseFolder(), nodoc: true },
   close: { run: () => app.view && app.view.win.close() },
   save: { run: () => saveDoc(D(), 'save') }, saveas: { run: () => saveDoc(D(), 'as') }, savecopy: { run: () => saveDoc(D(), 'copy') },
-  batch: { run: () => batchConvert(), nodoc: true }, acquire: { run: () => dlgAcquire(), nodoc: true }, scansource: { run: () => dlgSelectSource(), nodoc: true }, print: { run: () => printDoc(D()) }, prefs: { run: () => dlgPrefs(), nodoc: true }, exit: { run: () => app.exit(), nodoc: true },
+  batch: { run: () => batchConvert(), nodoc: true }, acquire: { run: () => dlgAcquire(), nodoc: true }, scansource: { run: () => dlgSelectSource(), nodoc: true }, pagesetup: { run: () => dlgPageSetup() }, print: { run: () => printDoc(D()) }, prefs: { run: () => dlgPrefs(), nodoc: true }, exit: { run: () => app.exit(), nodoc: true },
   undo: { run: () => D().undoStep(), en: () => D() && (D().undo.length > 0 || !!D()._tx) },
   redo: { run: () => D().redoStep(), en: () => D() && D().redo.length > 0 },
   repeat: { run: () => app.lastFx.run(), en: () => D() && !!app.lastFx },
@@ -645,7 +645,7 @@ const filterItems = g => Object.keys(FILTERS).filter(k => FILTERS[k].g === g).ma
 const FILE_ITEMS = [
     M('&Neu...|&New...', 'new', 'Ctrl+N'), M('Ö&ffnen...|&Open...', 'open', 'Ctrl+O'), M('&Durchsuchen...|&Browse...', 'browse', 'Ctrl+B'), M('S&chließen|&Close', 'close'), '-',
     M('&Speichern|&Save', 'save', 'Ctrl+S'), M('Speichern &unter...|Save &As...', 'saveas', 'F12'), M('&Kopie speichern unter...|Save Cop&y As...', 'savecopy', 'Ctrl+F12'), '-',
-    M('S&tapelkonvertierung...|Batch Con&version...', 'batch'), '-', M('Sc&annen...|Ac&quire...', 'acquire'), M('Quelle &wählen...|Se&lect Source...', 'scansource'), '-', M('Dr&ucken...|&Print...', 'print', 'Ctrl+P'), '-',
+    M('S&tapelkonvertierung...|Batch Con&version...', 'batch'), '-', M('Sc&annen...|Ac&quire...', 'acquire'), M('Quelle &wählen...|Se&lect Source...', 'scansource'), '-', M('Seite ein&richten...|Page Set&up...', 'pagesetup'), M('Dr&ucken...|&Print...', 'print', 'Ctrl+P'), '-',
     M('&Einstellungen...|Pr&eferences...', 'prefs'), M('RetroPaint &installieren...|&Install RetroPaint...', 'install'), '-'];
 const EXIT_ITEM = M('&Beenden|E&xit', 'exit');
 const MENUS = [
@@ -911,6 +911,36 @@ async function selfTest() {
     const c = await scanDoc(await mk(i => [i * 5, 10, 200]), 'color'); assert(c.depth === 24 && !c.palette && c.w === 8 && c.h === 6, 'color');
     assert(CMD_LABEL.acquire && CMD_LABEL.scansource && scanToken().length === 32, 'menu/token');
     assert(SCAN_ERRORS.nofeeder && scanErrText(Object.assign(new Error('x'), { code: 'nofeeder' })) === T(SCAN_ERRORS.nofeeder), 'errors');
+  });
+  await ok('resolution (dpi) in files', async () => {
+    const d = new ImageDoc(30, 20, { bg: [200, 100, 50], dpi: 300 });
+    for (const e of ['png', 'jpg', 'bmp', 'pcx', 'tif']) {
+      const b = await encodeDoc(d, e, 90), u8 = new Uint8Array(await b.arrayBuffer());
+      assert(readDpi(u8) === 300, e + ' dpi ' + readDpi(u8));
+      const back = await blobToImageData(b, 'x.' + e); assert(back.width === 30 && back.height === 20, e + ' still readable');
+    }
+    const p = new ImageDoc(30, 20, { bg: [255, 255, 255], depth: 1, palette: [[0, 0, 0], [255, 255, 255]], dpi: 600 });
+    assert(readDpi(new Uint8Array(await (await encodeDoc(p, 'png', 90)).arrayBuffer())) === 600, 'paletted png');
+    const twice = await patchDpi(await encodeDoc(d, 'png', 90), 'png', 150), t8 = new Uint8Array(await twice.arrayBuffer());
+    assert(readDpi(t8) === 150 && String.fromCharCode(...t8).split('pHYs').length === 2, 'one pHYs only');
+    assert(readDpi(new Uint8Array(await (await encodeDoc(new ImageDoc(4, 4), 'png', 90)).arrayBuffer())) === null, 'png without dpi');
+    assert((await readImageFile(new File([await encodeDoc(d, 'jpg', 90)], 'x.jpg'))).dpi === 300, 'open keeps dpi');
+  });
+  await ok('page setup layout', async () => {
+    const s = { ...PAGE_DEFAULTS, paper: 'a4', orient: 'portrait', ml: 10, mt: 10, mr: 10, mb: 10, center: true, scale: 100, fit: false, name: false };
+    const d = new ImageDoc(1181, 591, { dpi: 300 });   // 10 × 5 cm
+    let L = printLayout(d, s); const near = (a, b) => Math.abs(a - b) < 0.1;
+    assert(near(L.w, 100) && near(L.h, 50) && near(L.x, 55) && near(L.y, 123.5) && !L.over, 'centered 100% ' + JSON.stringify(L));
+    L = printLayout(d, { ...s, center: false, ml: 20, mt: 30, scale: 50 }); assert(near(L.x, 20) && near(L.y, 30) && near(L.w, 50), 'offset 50%');
+    L = printLayout(d, { ...s, fit: true }); assert(near(L.w, 190) && near(L.h, 95) && near(L.x, 10), 'fit');
+    L = printLayout(d, { ...s, orient: 'landscape', scale: 300 }); assert(L.pw === 297 && L.ph === 210 && L.over, 'landscape over');
+    L = printLayout(new ImageDoc(144, 72), s); assert(near(L.w, 50.8) && near(L.dpi, 72), 'no dpi = 72');
+    const wp = window.print; let printed = 0; window.print = () => { printed++; };
+    try { await printDoc(d, { ...s, fit: true, name: true }); } finally { window.print = wp; }
+    const pg = document.querySelector('#printarea .ppage'), im = pg && pg.querySelector('img');
+    assert(printed === 1 && parseFloat(pg.style.width) === 210 && im && pg.querySelector('.pname'), 'print DOM');
+    assert(/size: 210\.00mm 297\.00mm; margin: 0/.test(document.getElementById('printpage').textContent), 'page css');
+    assert(CMD_LABEL.pagesetup, 'menu');
   });
   await ok('zoom', () => { v.zoomStep(1); v.zoomStep(1); v.setZoom(1 / 3); v.setZoom(1); });
   await ok('zoom fits window (PSP)', () => {

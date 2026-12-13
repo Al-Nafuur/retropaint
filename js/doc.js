@@ -10,6 +10,7 @@ class ImageDoc {
     this.mask = null; this.maskEdit = false; this.maskView = false; this._ovl = null;
     this._sel = null; this.floating = null; this._weights = undefined;
     this.depth = opt.depth || 24; this.palette = opt.palette || null;
+    this.dpi = opt.dpi || null;   // Auflösung aus der Datei bzw. vom Scanner; null = unbekannt (Drucken rechnet dann mit 72 dpi)
     // Transparente Farbe (wie „Set Palette Transparency“ in PSP 4); transView zeigt diese Pixel als Schachbrett
     this.trans = opt.trans ? opt.trans.slice(0, 3) : null; this.transView = opt.transView ?? !!opt.trans;
     this.undo = []; this.redo = []; this._tx = null; this._ftx = null;
